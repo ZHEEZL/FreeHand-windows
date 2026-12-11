@@ -1951,13 +1951,27 @@
         return card(title, detail, word ? unit(node, word) : node);
       };
       let network = values.unbounded_connection_retries ?? true;
+      const shellSel = el("select");
+      shellSel.setAttribute("aria-label", tr("Shell", "Shell 终端"));
+      for (const [val, label] of [
+        ["", tr("Auto (PowerShell on Windows / bash on POSIX)", "自动（Windows 用 PowerShell / POSIX 用 bash）")],
+        ["pwsh", tr("PowerShell 7 (pwsh)", "PowerShell 7 (pwsh)")],
+        ["powershell", tr("Windows PowerShell (powershell.exe)", "Windows PowerShell (powershell.exe)")],
+        ["cmd", tr("Command Prompt (cmd.exe)", "命令提示符 (cmd.exe)")],
+        ["bash", tr("Bash (Git Bash / bash)", "Bash (Git Bash / bash)")],
+      ]) {
+        const opt = el("option", "", label);
+        opt.value = val;
+        shellSel.append(opt);
+      }
+      shellSel.value = values.shell && values.shell !== "auto" ? values.shell : "";
       const policy = field(tr("Shell environment policy", "Shell 环境策略"), values.shell_environment_policy
         ? JSON.stringify(values.shell_environment_policy, null, 2) : "", "textarea");
       policy.input.setAttribute("aria-label", tr("Shell environment policy", "Shell 环境策略"));
       policy.wrap.querySelector("span").append(el("small", "", tr("Which variables commands see (JSON)",
         "命令可以读取哪些环境变量（JSON）")));
       const save = button(tr("Save", "保存"), async () => {
-        const next = { unbounded_connection_retries: network };
+        const next = { unbounded_connection_retries: network, shell: shellSel.value || null };
         for (const [key, node] of Object.entries(nodes)) next[key] = node.value.trim() ? Number(node.value) : null;
         const typed = policy.input.value.trim();
         try { next.shell_environment_policy = typed ? JSON.parse(typed) : null; }
@@ -1966,6 +1980,8 @@
         toast(tr("Saved for new conversations", "已保存，新会话生效"));
       }, "ink");
       body.replaceChildren(disclosure(tr("Commands and network", "命令与网络"),
+        card(tr("Shell", "Shell 终端"), tr("Shell used for agent commands, !commands, and new terminals",
+          "用于代理命令、!命令和新终端的 Shell"), shellSel),
         number("bash_timeout_s", tr("Command timeout", "命令超时"), tr("How long one shell command may run",
           "单条 shell 命令的最长运行时间"), "s"),
         number("request_max_retries", tr("Request retries", "请求重试"), tr("When a request fails", "请求失败时")),

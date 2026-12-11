@@ -211,9 +211,9 @@ def save_scripts(project: str, items: Any) -> list[dict]:
 
 
 ADVANCED = {"provider", "model", "api_base", "api_key_env", "auth", "reasoning_effort", "gateway",
-            "request_extra", "bash_timeout_s", "retry_budget_s", "shell_environment_policy", "request_max_retries",
-            "stream_max_retries", "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction",
-            "context_window", "max_output_tokens", "model_options", "service_tier"}
+            "request_extra", "shell", "bash_timeout_s", "retry_budget_s", "shell_environment_policy",
+            "request_max_retries", "stream_max_retries", "unbounded_connection_retries", "stream_idle_timeout_ms",
+            "compaction", "context_window", "max_output_tokens", "model_options", "service_tier"}
 
 
 def validate_advanced(values: dict) -> None:
@@ -223,6 +223,10 @@ def validate_advanced(values: dict) -> None:
         if key == "compaction":
             from freehand.runtime.compaction import validate
             validate(value)
+        elif key == "shell":
+            from freehand.runtime.agent import SHELL_MODES
+            require(isinstance(value, str) and value.strip().lower() in SHELL_MODES,
+                    f"Shell must be one of: {', '.join(SHELL_MODES)}.")
         elif key == "api_base":
             endpoint(value)
         elif key == "gateway":

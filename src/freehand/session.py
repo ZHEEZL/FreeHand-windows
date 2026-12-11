@@ -27,7 +27,13 @@ except ImportError:
 
 from freehand import modelmetadata
 from freehand.runtime import auth, providers
-from freehand.runtime.agent import DEFAULT_CONFIG, _find_shell, base_model, win_subprocess_kwargs
+from freehand.runtime.agent import (
+    DEFAULT_CONFIG,
+    _find_shell,
+    _shell_kind,
+    base_model,
+    win_subprocess_kwargs,
+)
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = "gpt-6.1-sol"
@@ -52,10 +58,10 @@ DISPLAY_NOTE = ("\n## Displaying images\n\n"
 # Appended to the system prompt in interactive sessions only; headless runs use prompt.md unchanged.
 INTERACTIVE_NOTE = ("\nThis is an interactive session with a person. A reply without a tool call ends your turn and is "
                     "shown to them; their next message continues the session.\n")
-USER_SETTINGS = ("model", "reasoning_effort", "api_base", "auth", "api_key_env", "bash_timeout_s", "request_extra",
-                 "shell_environment_policy", "retry_budget_s", "request_max_retries", "stream_max_retries",
-                 "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction", "progress_updates",
-                 "next_question", "send_reasoning",
+USER_SETTINGS = ("model", "reasoning_effort", "api_base", "auth", "api_key_env", "shell", "bash_timeout_s",
+                 "request_extra", "shell_environment_policy", "retry_budget_s", "request_max_retries",
+                 "stream_max_retries", "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction",
+                 "progress_updates", "next_question", "send_reasoning",
                  "context_window", "max_output_tokens", "model_options", "service_tier")
 RETRY_BUDGET_S = None
 PROVIDER_SETTINGS = ("model", "api_base", "auth", "api_key_env", "request_extra", "context_window",
@@ -1063,9 +1069,17 @@ def environment(cwd: Path) -> str:
     system = platform.system()
     os_name = f"macOS {platform.mac_ver()[0]}" if system == "Darwin" else f"{system} {platform.release()}"
     if os.name == "nt":
-        found_shell, found_args = _find_shell()
-        shell = Path(os.environ.get("SHELL") or found_shell).name
-        shell_note = f"{Path(found_shell).name} {' '.join(found_args)}"
+        found_shell, found_args = _find_shell(load_settings().get("shell"))
+        kind = _shell_kind(found_shell)
+        shell = found_shell.replace("\\", "/").rsplit("/", 1)[-1]
+        if kind == "pwsh":
+            shell_note = "PowerShell 7 (pwsh)"
+        elif kind == "powershell":
+            shell_note = "Windows PowerShell (powershell.exe)"
+        elif kind == "cmd":
+            shell_note = f"{shell} {' '.join(found_args)}"
+        else:
+            shell_note = f"{shell} {' '.join(found_args)}"
     else:
         shell = Path(os.environ.get("SHELL") or "sh").name
         shell_note = "bash -lc"
@@ -1173,6 +1187,17 @@ def own_command() -> str:
     found = shutil.which("freehand")
     if found and Path(found).resolve().parent == Path(sys.executable).parent:
         return "freehand"
+    if os.name == "nt":
+        shell_bin, _ = _find_shell(load_settings().get("shell"))
+        kind = _shell_kind(shell_bin)
+        if kind in ("pwsh", "powershell"):
+            quoted = "& '" + sys.executable.replace("'", "''") + "'"
+        elif kind == "cmd":
+            quoted = f'"{sys.executable}"'
+        else:
+            quoted = shlex.quote(sys.executable)
+    else:
+        quoted = shlex.quote(sys.executable)
     if getattr(sys, "frozen", False):
-        return shlex.quote(sys.executable)
-    return f"{shlex.quote(sys.executable)} -m freehand"
+        return quoted
+    return f"{quoted} -m freehand"

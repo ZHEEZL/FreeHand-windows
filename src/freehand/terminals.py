@@ -45,9 +45,16 @@ class Terminal:
             finally:
                 os.close(slave)
         else:
-            from freehand.runtime.agent import _find_shell
-            shell, _ = _find_shell()
-            args = [shell, "-i"] if Path(shell).stem.lower() == "bash" else [shell]
+            from freehand import session
+            from freehand.runtime.agent import _find_shell, _shell_kind
+            shell, _ = _find_shell(session.load_settings().get("shell"))
+            kind = _shell_kind(shell)
+            if kind == "bash":
+                args = [shell, "-i"]
+            elif kind in ("pwsh", "powershell"):
+                args = [shell, "-NoLogo"]
+            else:
+                args = [shell]
             env = {**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"}
             flags = (
                 getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)

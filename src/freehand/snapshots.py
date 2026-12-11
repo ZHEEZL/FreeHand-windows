@@ -31,8 +31,13 @@ TIMEOUT_S = 30
 # into every session cost seconds before the first model call and hundreds of megabytes per session), and what
 # can be made again. A file once left out stays out for the session, so undo never mistakes it for a new file.
 MAX_FILE_BYTES = 1024 * 1024
+# Total untracked workspace budget before `git add -A`: folders full of game/app assets or caches must not hang
+# tool execution or bloat ~/.freehand/snapshots with gigabytes of objects.
+MAX_SNAPSHOT_FILES = 10_000
+MAX_SNAPSHOT_BYTES = 100 * 1024 * 1024
 ALWAYS_LEFT_OUT = ["node_modules/", ".venv/", "venv/", "__pycache__/", "*.pyc", ".mypy_cache/", ".pytest_cache/",
-                   ".ruff_cache/", ".tox/", ".DS_Store"]
+                   ".ruff_cache/", ".tox/", ".DS_Store", "*.exe", "*.dll", "*.pdb", "*.so", "*.dylib", "*.pak",
+                   "*.zip", "*.7z", "*.rar", "*.tar", "*.gz", "*.iso", "*.msi"]
 # The project's own .git/config is read by rev-parse here, and core.fsmonitor there would run a command it names.
 GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")   # paths as they are: 说明.md, not "\350…"
 IDENTITY = ["-c", "user.name=freehand", "-c", "user.email=freehand@localhost", "-c", "commit.gpgsign=false"]
@@ -43,6 +48,10 @@ class SnapshotError(Exception):
 
 
 class SnapshotTimeout(SnapshotError):
+    pass
+
+
+class SnapshotTooLarge(SnapshotError):
     pass
 
 
@@ -105,7 +114,8 @@ class Snapshots:
         self._flocked = False
         self._ignore_case: bool | None = None
         home = Path.home().resolve()
-        if workdir.resolve() in (home, Path("/")):
+        resolved = workdir.resolve()
+        if resolved == home or resolved.parent == resolved:
             self.disabled = f"undo is off when working directly in {workdir}"
             self._permanent_disabled = True
 
@@ -202,15 +212,50 @@ class Snapshots:
     def _save(self, entries: list[dict[str, Any]]) -> None:
         self.index.write_text(json.dumps(entries, indent=1) + "\n", encoding="utf-8")
 
+    def _sync_excludes(self) -> None:
+        """Ensure ALWAYS_LEFT_OUT entries exist in info/exclude, including repos initialized by older versions."""
+        info = self.git_dir / "info"
+        info.mkdir(exist_ok=True)
+        exclude = info / "exclude"
+        existing = (
+            set(exclude.read_text(encoding="utf-8", errors="replace").splitlines()) if exclude.is_file() else set()
+        )
+        missing = [p for p in ALWAYS_LEFT_OUT if p not in existing]
+        if missing:
+            with open(exclude, "a", encoding="utf-8") as f:
+                f.write("\n".join(missing) + "\n")
+
+    def _has_own_commit(self) -> bool:
+        try:
+            out = subprocess.run([*GIT, f"--git-dir={self.git_dir}", "rev-parse", "--verify", "-q", "HEAD"],
+                                 capture_output=True, timeout=5, **win_subprocess_kwargs())
+            return out.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def _prune_uncommitted_objects(self) -> None:
+        """Remove loose objects left behind when an initial snapshot was aborted or exceeded limits."""
+        import shutil
+        if self._has_own_commit():
+            return
+        objects = self.git_dir / "objects"
+        if not objects.is_dir():
+            return
+        for entry in list(objects.iterdir()):
+            if entry.name != "info":
+                shutil.rmtree(entry, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            (self.git_dir / "index").unlink(missing_ok=True)
+
     def _commit(self, message: str) -> str:
         with self._locked():
             if not (self.git_dir / "HEAD").exists():
                 self._git("init", "-q")
-                (self.git_dir / "info").mkdir(exist_ok=True)
-                with open(self.git_dir / "info" / "exclude", "a", encoding="utf-8") as f:
-                    f.write("\n".join(ALWAYS_LEFT_OUT) + "\n")
+                self._sync_excludes()
                 (self.git_dir / "workdir").write_text(str(self.workdir.resolve()) + "\n", encoding="utf-8")
                 self._borrow_objects()
+            else:
+                self._sync_excludes()
             # A nested repository with no commit yet cannot be a gitlink, and `add -A` fails on it (which turned undo
             # off). It is skipped only until it has a commit, so the restore check still sees it then.
             unborn = [p for p in self._leave_out_large() if not self._has_commit(p)]
@@ -245,15 +290,28 @@ class Snapshots:
         """Files not in the snapshots yet that are larger than MAX_FILE_BYTES: excluded for good (see above).
         Returns the nested git repositories not in the snapshots yet (listed as "name/")."""
         big, nested = [], []
+        included_files = 0
+        included_bytes = 0
         for path in self._git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+            if not path:
+                continue
             if path.endswith("/"):
                 nested.append(path)
                 continue
             try:
-                if path and (self.workdir / path).stat().st_size > MAX_FILE_BYTES:
-                    big.append(path)
+                size = (self.workdir / path).stat().st_size
             except OSError:
                 continue
+            if size > MAX_FILE_BYTES:
+                big.append(path)
+                continue
+            included_files += 1
+            included_bytes += size
+            if included_files > MAX_SNAPSHOT_FILES:
+                raise SnapshotTooLarge(f"folder has more than {MAX_SNAPSHOT_FILES} files to snapshot")
+            if included_bytes > MAX_SNAPSHOT_BYTES:
+                mb = MAX_SNAPSHOT_BYTES // (1024 * 1024)
+                raise SnapshotTooLarge(f"folder has more than {mb} MB of files to snapshot")
         if big:
             with open(self.git_dir / "info" / "exclude", "a", encoding="utf-8") as f:
                 f.write("".join("/" + _literal(p) + "\n" for p in big))
@@ -287,11 +345,19 @@ class Snapshots:
             return None
         try:
             commit = self._commit(f"before: {label[:200]}")
+        except SnapshotTooLarge as exc:
+            self._permanent_disabled = True
+            self.disabled = f"undo is off for this session: {exc}"
+            with self._locked():
+                self._prune_uncommitted_objects()
+            return None
         except SnapshotTimeout as exc:
             self._consecutive_timeouts += 1
             if self._consecutive_timeouts >= 2:
                 self._permanent_disabled = True
                 self.disabled = f"undo is off for this session: {exc}"
+                with self._locked():
+                    self._prune_uncommitted_objects()
             else:
                 self.disabled = f"undo is off until the next checkpoint succeeds: {exc}"
             return None

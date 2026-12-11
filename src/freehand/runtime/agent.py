@@ -74,9 +74,19 @@ StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamIn
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
 image_mime = _providers.image_mime
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 H = Path(os.environ.get("FREEHAND_SESSION", "/freehand"))
 RUNTIME_DIR = Path(__file__).resolve().parent
+SHELL_MODES = ("auto", "powershell", "pwsh", "cmd", "bash")
+_PS_PREFIX = (
+    "try { [Console]::InputEncoding = [Console]::OutputEncoding = "
+    "[System.Text.UTF8Encoding]::new($false) } catch {}\n"
+    "$OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n"
+    "if ($PSVersionTable.PSVersion.Major -ge 6) { "
+    "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8NoBOM' }\n"
+    "$LASTEXITCODE = 0\n"
+)
+_PS_SUFFIX = "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }\n"
 
 
 def _is_windows() -> bool:
@@ -90,13 +100,11 @@ def win_subprocess_kwargs(extra_flags: int = 0) -> dict[str, int]:
     return {}
 
 
-def _find_shell() -> tuple[str, list[str]]:
-    if not _is_windows():
-        return shutil.which("bash") or shutil.which("sh") or "bash", ["-lc"]
+def _find_git_bash() -> str | None:
+    """Find a native Git Bash binary on Windows, skipping the System32 WSL launcher stub."""
     bash = shutil.which("bash")
-    # System32\bash.exe is the WSL launcher, which fails when no WSL distro is installed; prefer native Git Bash.
     if bash and "system32" not in bash.lower():
-        return bash, ["-lc"]
+        return bash
     for root in (
         os.environ.get("ProgramFiles", r"C:\Program Files"),
         os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
@@ -105,14 +113,70 @@ def _find_shell() -> tuple[str, list[str]]:
         if root:
             candidate = os.path.join(root, "Git", "bin", "bash.exe")
             if os.path.isfile(candidate):
-                return candidate, ["-lc"]
-    if bash:
-        return bash, ["-lc"]
+                return candidate
+    return bash
+
+
+def _shell_kind(shell: str) -> str:
+    """Classify a shell executable path as 'pwsh', 'powershell', 'cmd', or 'bash'."""
+    base = shell.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    name = base[:-4] if base.endswith(".exe") else base
+    if name == "pwsh":
+        return "pwsh"
+    if name == "powershell":
+        return "powershell"
+    if name == "cmd":
+        return "cmd"
+    return "bash"
+
+
+def _find_shell(preferred: str | None = None) -> tuple[str, list[str]]:
+    mode = (preferred or os.environ.get("FREEHAND_SHELL") or "auto").strip().lower()
+    if not _is_windows():
+        if mode in ("pwsh", "powershell"):
+            found = shutil.which("pwsh")
+            if found:
+                return found, ["-NoProfile", "-Command"]
+        return shutil.which("bash") or shutil.which("sh") or "bash", ["-lc"]
+
+    if mode == "bash":
+        bash = _find_git_bash()
+        if bash:
+            return bash, ["-lc"]
+    elif mode == "cmd":
+        return os.environ.get("COMSPEC") or shutil.which("cmd") or "cmd.exe", ["/d", "/c"]
+    elif mode == "powershell":
+        for ps in ("powershell", "pwsh"):
+            found = shutil.which(ps)
+            if found:
+                return found, ["-NoProfile", "-Command"]
+    elif mode == "pwsh":
+        for ps in ("pwsh", "powershell"):
+            found = shutil.which(ps)
+            if found:
+                return found, ["-NoProfile", "-Command"]
+
+    # Windows default: native PowerShell first, then cmd.exe, then Git Bash as last resort.
     for ps in ("pwsh", "powershell"):
         found = shutil.which(ps)
         if found:
             return found, ["-NoProfile", "-Command"]
-    return os.environ.get("COMSPEC") or shutil.which("cmd") or "cmd.exe", ["/c"]
+    comspec = os.environ.get("COMSPEC") or shutil.which("cmd")
+    if comspec:
+        return comspec, ["/d", "/c"]
+    bash = _find_git_bash()
+    if bash:
+        return bash, ["-lc"]
+    return "cmd.exe", ["/d", "/c"]
+
+
+def _build_shell_argv(shell: str, shell_args: list[str], cmd: str) -> list[str]:
+    """Build argv for running *cmd* in *shell*, using UTF-8 + exit-code wrapper for PowerShell."""
+    if _shell_kind(shell) in ("pwsh", "powershell"):
+        script = _PS_PREFIX + cmd + _PS_SUFFIX
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        return [shell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
+    return [shell, *shell_args, cmd]
 
 
 def _kill_process_tree(proc: subprocess.Popen[Any]) -> None:
@@ -270,6 +334,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "keep_reasoning_items": True,
     "compaction": dict(_compaction.DEFAULTS),
     "workdir": "/app",
+    "shell": None,
     "bash_timeout_s": 120,
     "tool_output_max_chars": 40000,
     "image_max_bytes": 4000000,
@@ -306,6 +371,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "parallel_tool_calls": "whether the model may emit several tool calls in one turn (they run in order)",
         "keep_reasoning_items": "keep encrypted reasoning items in the transcript (continuity of reasoning across turns)",
         "workdir": "cwd of bash and the base for relative paths",
+        "shell": "auto | powershell | pwsh | cmd | bash: shell used for commands (null/auto = PowerShell on Windows, "
+                 "bash on POSIX)",
         "bash_timeout_s": "default seconds before a bash command is killed (bash may pass timeout_s per call)",
         "tool_output_max_chars": "a tool result longer than this is truncated in the middle in the transcript; "
                                  "the full text is saved under log/outputs/",
@@ -332,9 +399,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
 }
 
-def tool_specs(user: str = "root") -> list[dict[str, Any]]:
+
+def tool_specs(user: str = "root", shell: str | None = None) -> list[dict[str, Any]]:
     """The one tool, bash. Its description names the account commands run as (root in most task containers)."""
-    specs = _tool_specs(user)
+    specs = _tool_specs(user, shell)
     params = specs[0]["parameters"]
     params["properties"]["description"] = {
         "type": "string",
@@ -357,26 +425,46 @@ def tool_specs(user: str = "root") -> list[dict[str, Any]]:
     return specs
 
 
-def _tool_specs(user: str) -> list[dict[str, Any]]:
+def _tool_specs(user: str, shell: str | None = None) -> list[dict[str, Any]]:
+    resolved, _ = _find_shell(shell)
+    kind = _shell_kind(resolved)
+    if kind in ("pwsh", "powershell"):
+        label = "PowerShell 7 (pwsh)" if kind == "pwsh" else "Windows PowerShell (powershell.exe)"
+        desc = (
+            f"Run a {label} command as {user} on Windows in the workdir from config.json. Use native Windows "
+            "PowerShell commands and syntax (not Linux/bash syntax such as find, grep, or nohup). Returns combined "
+            "stdout+stderr and the exit code; the process tree is killed after timeout_s seconds (default from "
+            "config.json). For a job that should keep running, start it detached with Start-Process redirecting "
+            "output to a log file, then read the log later."
+        )
+    elif kind == "cmd":
+        desc = (
+            f"Run a Windows Command Prompt (cmd.exe /d /c) command as {user} in the workdir from config.json. "
+            "Use native Windows cmd syntax. Returns combined stdout+stderr and the exit code; the process tree is "
+            "killed after timeout_s seconds (default from config.json)."
+        )
+    else:
+        desc = (
+            f"Run a bash command (bash -lc) as {user} in the workdir from config.json. Returns combined stdout+stderr "
+            "and the exit code; the process group is killed after timeout_s seconds (default from config.json). For a "
+            "job that should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read "
+            "LOG later."
+        )
     return [
-    {
-        "type": "function",
-        "name": "bash",
-        "description": (
-            f"Run a bash command (bash -lc) as {user} in the workdir from config.json. Returns combined stdout+stderr and the "
-            "exit code; the process group is killed after timeout_s seconds (default from config.json). For a job that "
-            "should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "command": {"type": "string"},
-                "timeout_s": {"type": "integer", "description": "seconds before the command is killed"},
+        {
+            "type": "function",
+            "name": "bash",
+            "description": desc,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "timeout_s": {"type": "integer", "description": "seconds before the command is killed"},
+                },
+                "required": ["command"],
+                "additionalProperties": False,
             },
-            "required": ["command"],
-            "additionalProperties": False,
         },
-    },
     ]
 
 
@@ -826,7 +914,7 @@ class Agent:
 
     @property
     def tools(self) -> list[dict[str, Any]]:
-        return tool_specs(self.user)
+        return tool_specs(self.user, self.cfg.get("shell"))
 
     # ---- files -------------------------------------------------------------------------------------------------- #
     def log(self, msg: str) -> None:
@@ -1585,11 +1673,16 @@ class Agent:
             if blocked:
                 return f"bash: blocked by hook: {blocked}"
         t1 = now()
-        shell, shell_args = _find_shell()
+        shell, shell_args = _find_shell(self.cfg.get("shell"))
+        tmp_ps1: Path | None = None
         with open(outfile, "wb") as f:
             f.write(f"$ {cmd}\n".encode())
             f.flush()
-            argv = [shell, *shell_args, cmd]
+            argv = _build_shell_argv(shell, shell_args, cmd)
+            if _shell_kind(shell) in ("pwsh", "powershell") and len(argv[-1]) > 24000:
+                tmp_ps1 = outfile.with_suffix(".ps1")
+                tmp_ps1.write_text(_PS_PREFIX + cmd + _PS_SUFFIX, encoding="utf-8-sig")
+                argv = [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(tmp_ps1)]
             popen_kwargs: dict[str, Any] = {
                 "cwd": cwd,
                 "stdout": f,
@@ -1621,6 +1714,9 @@ class Agent:
             finally:
                 with self._cancel_lock:
                     self._proc = None
+                if tmp_ps1 is not None:
+                    with contextlib.suppress(OSError):
+                        tmp_ps1.unlink()
         self._check_cancel()                   # cancel() killed it: the turn ends, the output is not shown to the model
         dur = now() - t1
         if self.post_bash_hook:

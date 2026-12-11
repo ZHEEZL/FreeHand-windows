@@ -131,6 +131,8 @@ def make_session(tmp_path: Path, url: str, **config) -> Path:
     (h / "task.md").write_text("Create hello.txt containing hello.\n")
     cfg = {"api_base": url, "model": "fake", "workdir": str(work), "bash_timeout_s": 20,
            "api_key_env": None, "pricing_per_token": TEST_PRICING}
+    if os.name == "nt" and "shell" not in config:
+        cfg["shell"] = "bash"
     cfg.update(config)
     (h / "config.json").write_text(json.dumps(cfg))
     return h
@@ -139,8 +141,8 @@ def make_session(tmp_path: Path, url: str, **config) -> Path:
 def run_runner(h: Path, timeout=120) -> subprocess.CompletedProcess:
     env = {**os.environ, "FREEHAND_SESSION": str(h)}
     if os.name == "nt":
-        from freehand.runtime.agent import _find_shell
-        shell, _ = _find_shell()
+        from freehand.runtime.agent import _find_git_bash
+        shell = _find_git_bash() or "bash"
         env["PYTHON"] = sys.executable
         return subprocess.run([shell, (h / "src" / "run.sh").as_posix()], env=env,
                               capture_output=True, text=True, timeout=timeout)

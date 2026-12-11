@@ -288,8 +288,9 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
     """Run the person's own `!command` in their shell environment. Returns (exit code, output, middle-truncated).
     *started* is given the process, so that it can be stopped (the page's Esc); it runs in a group of its own, so
     stopping it stops what it started too. *output* gets the output as it comes, for the screen to show it live."""
-    from freehand.runtime.agent import _find_shell
-    shell, shell_args = _find_shell()
+    from freehand import session
+    from freehand.runtime.agent import _build_shell_argv, _find_shell
+    shell, shell_args = _find_shell(session.load_settings().get("shell"))
     popen_kwargs: dict[str, Any] = {
         "cwd": cwd,
         "stdout": subprocess.PIPE,
@@ -300,7 +301,7 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
         popen_kwargs.update(win_subprocess_kwargs(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)))
     else:
         popen_kwargs["start_new_session"] = True
-    proc = subprocess.Popen([shell, *shell_args, command], **popen_kwargs)
+    proc = subprocess.Popen(_build_shell_argv(shell, shell_args, command), **popen_kwargs)
     if started:
         started(proc)
     chunks = output if output is not None else []

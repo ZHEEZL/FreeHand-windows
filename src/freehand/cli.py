@@ -1077,7 +1077,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     # 2. Shell
     if sys.platform == "win32":
         from freehand.runtime.agent import _find_shell
-        shell_bin, _ = _find_shell()
+        shell_bin, _ = _find_shell(session.load_settings().get("shell"))
         row(bool(shell_bin), "shell", shell_bin)
     else:
         shell_bin = shutil.which("bash") or shutil.which("sh")
