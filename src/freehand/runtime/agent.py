@@ -74,13 +74,20 @@ StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamIn
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
 image_mime = _providers.image_mime
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 H = Path(os.environ.get("FREEHAND_SESSION", "/freehand"))
 RUNTIME_DIR = Path(__file__).resolve().parent
 
 
 def _is_windows() -> bool:
     return os.name == "nt"
+
+
+def win_subprocess_kwargs(extra_flags: int = 0) -> dict[str, int]:
+    """Windows creationflags that keep background subprocesses from flashing a console window."""
+    if _is_windows():
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | extra_flags}
+    return {}
 
 
 def _find_shell() -> tuple[str, list[str]]:
@@ -1591,7 +1598,7 @@ class Agent:
                 "env": env,
             }
             if os.name == "nt":
-                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+                popen_kwargs.update(win_subprocess_kwargs(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)))
             else:
                 popen_kwargs["start_new_session"] = True
             p = subprocess.Popen(argv, **popen_kwargs)

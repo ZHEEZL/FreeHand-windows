@@ -98,10 +98,19 @@ class Bridge:
             if key.startswith("COPILOT_PROVIDER") or key in ("GITHUB_COPILOT_API_TOKEN", "COPILOT_API_URL"):
                 env.pop(key)
         python = env.get("FREEHAND_COPILOT_PYTHON") or sys.executable
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.DEVNULL,
+            "text": True,
+            "encoding": "utf-8",
+            "env": env,
+            "start_new_session": os.name != "nt",
+        }
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         try:
-            proc = subprocess.Popen([python, "-u", "-m", "freehand.copilot_bridge"],
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    text=True, encoding="utf-8", env=env, start_new_session=os.name != "nt")
+            proc = subprocess.Popen([python, "-u", "-m", "freehand.copilot_bridge"], **popen_kwargs)
         except OSError:
             raise CopilotError("Could not start the Copilot SDK adapter. " + INSTALL) from None
         self.process = proc

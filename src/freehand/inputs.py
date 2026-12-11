@@ -14,7 +14,7 @@ from typing import Any, Iterable
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.history import FileHistory
 
-from freehand.runtime.agent import image_part, truncate_middle
+from freehand.runtime.agent import image_part, truncate_middle, win_subprocess_kwargs
 from freehand.session import GIT
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
@@ -100,7 +100,7 @@ class FileIndex:
             # NUL delimiters preserve names that Git otherwise quotes, including tabs, quotes and backslashes.
             out = subprocess.run([*GIT, "ls-files", "-z", "-co", "--exclude-standard"],
                                  cwd=self.root, capture_output=True, text=True, encoding="utf-8",
-                                 errors="replace", timeout=5)
+                                 errors="replace", timeout=5, **win_subprocess_kwargs())
             if out.returncode == 0:
                 return [f for f in out.stdout.split("\0") if f and not GENERATED.search(f)][:MAX_FILES]
         except (OSError, subprocess.SubprocessError):
@@ -297,7 +297,7 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
         "stdin": subprocess.DEVNULL,
     }
     if os.name == "nt":
-        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+        popen_kwargs.update(win_subprocess_kwargs(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)))
     else:
         popen_kwargs["start_new_session"] = True
     proc = subprocess.Popen([shell, *shell_args, command], **popen_kwargs)

@@ -82,6 +82,7 @@ def run_event(event: str, payload: dict[str, Any], cwd: Path | None = None, *, b
                 done = subprocess.run(
                     spec["command"], shell=True, stdin=stdin, stdout=stdout, stderr=stderr,
                     timeout=spec["timeout_s"], cwd=str(cwd) if cwd and cwd.is_dir() else None,
+                    **session.win_subprocess_kwargs(),
                 )
                 reason = _hook_reason(stderr, stdout) if blocking and done.returncode != 0 else ""
         except subprocess.TimeoutExpired:

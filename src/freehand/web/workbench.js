@@ -1439,11 +1439,19 @@
               return sub(tr("Google Account", "Google 账号"),
                 tr("Signed in with your Google account.", "已用 Google 账号登录。"));
             }
+            const cid = textBox("", "text", "123456.apps.googleusercontent.com");
+            cid.setAttribute("aria-label", "Google OAuth client ID");
+            const csec = textBox("", "password", tr("Optional client secret", "可选 Client Secret"));
+            csec.autocomplete = "new-password";
+            csec.setAttribute("aria-label", "Google OAuth client secret");
             return sub(tr("Google Account", "Google 账号"),
-              tr("Sign in with Google to use Gemini models.", "使用 Google 账号登录后即可使用 Gemini 模型。"),
+              tr("Desktop OAuth client ID from Google Cloud Console (leave empty if FREEHAND_GOOGLE_CLIENT_ID is set).",
+                "来自 Google Cloud Console 的桌面端 OAuth Client ID（若已设置 FREEHAND_GOOGLE_CLIENT_ID 可留空）。"),
+              cid, csec,
               button(tr("Sign in with Google", "使用 Google 登录"),
                 () => signIn(() => request("connections").then((d) => { data = d; if (active(body)) draw(); }),
-                  "google"), "ink"));
+                  "google", false, { client_id: cid.value.trim() || undefined,
+                    client_secret: csec.value.trim() || undefined }), "ink"));
           }
           // Vertex AI: Google's own tools keep the sign-in; there is no key to paste here
           if (p.config.auth === "google") return sub(tr("Google Cloud sign-in", "Google Cloud 登录"),
@@ -1797,8 +1805,24 @@
             `在你的 ${name || "服务"} 账户中获取。`), key));
         }
         // Vertex AI: no key; requests are signed with the Google Cloud sign-in Google's own tools keep
-        if (config.auth === "google") rows.push(card(tr("Google Cloud sign-in", "Google Cloud 登录"),
+        if (config.auth === "google" && preset.id !== "google") rows.push(card(
+          tr("Google Cloud sign-in", "Google Cloud 登录"),
           preset.signin || tr("Found on this computer; requests are signed with it.", "已在本机找到，请求将用它签名。")));
+        let googleCid = null, googleCsec = null;
+        if (preset.id === "google" && !data.items.some((p) => p.config.provider === "google" && p.credential?.ready)) {
+          googleCid = textBox("", "text", "123456.apps.googleusercontent.com");
+          googleCid.setAttribute("aria-label", "Google OAuth client ID");
+          googleCsec = textBox("", "password", tr("Optional", "可选"));
+          googleCsec.autocomplete = "new-password";
+          googleCsec.setAttribute("aria-label", "Google OAuth client secret");
+          rows.push(card(tr("OAuth client ID", "OAuth Client ID"),
+            tr("Desktop app client ID from Google Cloud Console (leave empty if FREEHAND_GOOGLE_CLIENT_ID is set).",
+              "来自 Google Cloud Console 的桌面端 Client ID（若已设置 FREEHAND_GOOGLE_CLIENT_ID 可留空）。"),
+            googleCid));
+          rows.push(card(tr("OAuth client secret", "OAuth Client Secret"),
+            tr("Optional; saved locally with your Google sign-in.", "可选；将随 Google 登录信息保存在本地。"),
+            googleCsec));
+        }
         let asDefault = true;
         rows.push(card(tr("Use for new conversations", "用于新会话"), "", toggle(true, (on) => { asDefault = on; },
           tr("Use for new conversations", "用于新会话"))));
@@ -1862,13 +1886,17 @@
           const ready = data.items.some((p) => p.config.provider === "google" && p.credential?.ready);
           nodes.push(actions(tr("Opens Google in your browser to sign in.", "将在浏览器中打开 Google 登录。"),
             button(ready ? tr("Add", "添加") : tr("Sign in with Google", "使用 Google 登录"),
-              () => ready ? create() : signIn(create, "google"), "ink")));
+              () => ready ? create() : signIn(create, "google", false, {
+                client_id: googleCid?.value.trim() || undefined,
+                client_secret: googleCsec?.value.trim() || undefined,
+              }), "ink")));
         } else nodes.push(actions("", button(tr("Add connection", "添加连接"), create, "ink")));
         return nodes;
       };
       // SDK startup can take time on first use; keep polling until the device code is ready.
-      const signIn = async (then, service = "chatgpt", agreed = false) => {
-        let { signin } = await api("/api/login", agreed ? { service, allow_plaintext: true } : { service });
+      const signIn = async (then, service = "chatgpt", agreed = false, extra = null) => {
+        const payload = { service, ...(agreed ? { allow_plaintext: true } : {}), ...(extra || {}) };
+        let { signin } = await api("/api/login", payload);
         if (signin?.consent) {
           // Copilot's runtime runs with its keychain off: the person agrees to a credential file before any device
           // code is issued, instead of authorizing on GitHub and being refused afterwards.

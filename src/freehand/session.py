@@ -27,7 +27,7 @@ except ImportError:
 
 from freehand import modelmetadata
 from freehand.runtime import auth, providers
-from freehand.runtime.agent import DEFAULT_CONFIG, _find_shell, base_model
+from freehand.runtime.agent import DEFAULT_CONFIG, _find_shell, base_model, win_subprocess_kwargs
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = "gpt-6.1-sol"
@@ -36,7 +36,7 @@ DEFAULT_MODELS = {
     providers.ANTHROPIC: "claude-opus-5-5",
     providers.CHAT: None,
     providers.COPILOT: "auto",
-    providers.GOOGLE: "gemini-4-neon",
+    providers.GOOGLE: "gemini-2.5-flash",
 }
 DEFAULT_CATALOG_URL = "https://models.dev/api.json"
 TRASHED_AT = ".trashed-at"
@@ -66,12 +66,12 @@ PROJECT_FILES = ("AGENTS.md", "CLAUDE.md")     # per directory, the first that e
 SERVICES: dict[str, dict[str, Any]] = {
     "openai": {"label": "OpenAI", "provider": providers.RESPONSES, "api_key_env": "OPENAI_API_KEY"},
     "anthropic": {"label": "Anthropic", "provider": providers.ANTHROPIC, "api_key_env": "ANTHROPIC_API_KEY"},
-    "google": {"label": "Google Account", "provider": providers.GOOGLE, "auth": "google", "model": "gemini-4-neon"},
+    "google": {"label": "Google Account", "provider": providers.GOOGLE, "auth": "google", "model": "gemini-2.5-flash"},
     "openrouter": {"label": "OpenRouter", "provider": providers.CHAT, "api_key_env": "OPENROUTER_API_KEY",
                    "api_base": "https://openrouter.ai/api/v1", "model": "anthropic/claude-opus-5.5"},
     "gemini": {"label": "Google Gemini", "provider": providers.CHAT, "api_key_env": "GEMINI_API_KEY",
                "api_base": "https://generativelanguage.googleapis.com/v1beta/openai",
-               "model": "gemini-4-neon"},
+               "model": "gemini-2.5-flash"},
     "deepseek": {"label": "DeepSeek", "provider": providers.CHAT, "api_key_env": "DEEPSEEK_API_KEY",
                  "api_base": "https://api.deepseek.com/v1", "model": "deepseek-v4-pro"},
     "kimi": {"label": "Moonshot Kimi", "provider": providers.CHAT, "api_key_env": "MOONSHOT_API_KEY",
@@ -1017,7 +1017,7 @@ GIT = ("git", "-c", "core.fsmonitor=false")
 def git_root(cwd: Path) -> Path | None:
     try:
         out = subprocess.run([*GIT, "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True,
-                             timeout=5)
+                             timeout=5, **win_subprocess_kwargs())
     except (OSError, subprocess.SubprocessError):
         return None
     return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None

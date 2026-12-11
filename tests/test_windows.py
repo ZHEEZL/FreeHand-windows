@@ -245,3 +245,43 @@ def test_windows_packaging_files_exist():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "Operating System :: Microsoft :: Windows" in pyproject
     assert (ROOT / "desktop" / "scripts" / "bundle-cli.js").is_file()
+
+
+def test_win_subprocess_kwargs_and_hidden_git_calls(monkeypatch, tmp_path):
+    import subprocess
+    from types import SimpleNamespace
+    from freehand import inputs, server, snapshots, workbench
+
+    no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    new_pg = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+
+    monkeypatch.setattr(agent, "_is_windows", lambda: False)
+    assert agent.win_subprocess_kwargs() == {}
+
+    monkeypatch.setattr(agent, "_is_windows", lambda: True)
+    assert agent.win_subprocess_kwargs() == {"creationflags": no_win}
+    assert agent.win_subprocess_kwargs(new_pg) == {"creationflags": no_win | new_pg}
+
+    seen: list[tuple[str, int]] = []
+
+    def fake_run(cmd, **kw):
+        seen.append((str(cmd[0]) if isinstance(cmd, list) else str(cmd), int(kw.get("creationflags", 0))))
+        return SimpleNamespace(returncode=0, stdout=str(tmp_path) + "\n", stderr="")
+
+    monkeypatch.setattr(session.subprocess, "run", fake_run)
+    monkeypatch.setattr(snapshots.subprocess, "run", fake_run)
+    monkeypatch.setattr(workbench.subprocess, "run", fake_run)
+    monkeypatch.setattr(inputs.subprocess, "run", fake_run)
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+
+    session.git_root(tmp_path)
+    snapshots.Snapshots(tmp_path, tmp_path / "sess")._git("status")
+    workbench.run(tmp_path, ["git", "status"])
+    inputs.FileIndex(tmp_path)._scan()
+    server.Hub(tmp_path).files(tmp_path, "")
+
+    assert len(seen) == 5
+    assert all(flags & no_win for _, flags in seen)
+    assert session.SERVICES["gemini"]["model"] == "gemini-2.5-flash"
+    assert session.SERVICES["google"]["model"] == "gemini-2.5-flash"
+
