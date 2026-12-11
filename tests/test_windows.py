@@ -134,7 +134,8 @@ def test_cli_does_not_block_win32(monkeypatch, capsys):
 
 def test_acp_stdio_windows_avoids_select_and_set_blocking(monkeypatch):
     monkeypatch.setattr(acp, "_is_windows", lambda: True)
-    monkeypatch.setattr(acp.os, "set_blocking", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("set_blocking")))
+    monkeypatch.setattr(acp.os, "set_blocking",
+                        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("set_blocking")), raising=False)
     monkeypatch.setattr(acp.select, "select", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("select")))
 
     written = bytearray()

@@ -40,9 +40,11 @@ def test_shared_checks_cover_supported_platforms_browser_runtime_install_and_dep
     source = (WORKFLOWS / "ci.yml").read_text()
     assert "  workflow_call:\n" in source
     tests = job(source, "core")
-    assert "os: [ubuntu-latest, windows-latest]" in tests
+    assert "os: [ubuntu-latest]" in tests
     assert 'python: ["3.10", "3.14"]' in tests
     assert "pytest -q --suite=core" in tests
+    windows = job(source, "windows")
+    assert "runs-on: windows-latest" in windows and "tests/test_windows.py" in windows
     quality = job(source, "quality")
     for command in ("pyflakes src tests .github/scripts", "node --check", "uv build", "actionlint"):
         assert command in quality

@@ -1712,12 +1712,12 @@ class Interactive:
                 g.block.changed()
 
     def loop(self, patch_stdout: Any) -> int:
-        from prompt_toolkit.application import create_app_session
+        from prompt_toolkit.output import DummyOutput
         assert self.prompt is not None
-        app_session = (create_app_session(input=self.pt_input, output=self.pt_output)
-                       if self.pt_input is not None or self.pt_output is not None else contextlib.nullcontext())
         # inline, output from the working thread appears above the input; on the full screen it goes to the log
-        with app_session, (patch_stdout(raw=True) if self.log is None else contextlib.nullcontext()):
+        patch = (patch_stdout(raw=True) if self.log is None and not isinstance(self.pt_output, DummyOutput)
+                 else contextlib.nullcontext())
+        with patch:
             while True:
                 if self.setup_due:                      # nothing to sign a request with: offer the ways to get it
                     self.setup_due = False

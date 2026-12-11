@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest]
         python: ["3.10", "3.14"]
     runs-on: ${{ matrix.os }}
     env:
@@ -85,6 +85,42 @@ jobs:
         if: always()
         with:
           name: core-${{ matrix.os }}-${{ matrix.python }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows:
+    name: Windows (windows-latest, Python ${{ matrix.python }})
+    needs: [scope, quality]
+    if: needs.scope.outputs.full == 'true'
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv sync --locked --extra dev --python ${{ matrix.python }}
+      - run: >-
+          uv run --no-sync pytest -q
+          tests/test_windows.py tests/test_google_auth.py tests/test_auth.py tests/test_vertex.py
+          tests/test_inputs.py tests/test_file_index_paths.py tests/test_trust.py tests/test_runtime.py
+          tests/test_desktop_workbench.py tests/test_release_workflows.py tests/test_ci.py
+          tests/test_packaging.py tests/test_setup.py tests/test_snapshot_stale_lock.py
+          tests/test_acp_mcp.py tests/test_connections.py tests/test_daemon.py
+          tests/test_hardening.py tests/test_progress_updates.py tests/test_tui_audit.py tests/test_tui_details.py
+          --durations=20 --junitxml=test-results/windows.xml -o faulthandler_timeout=120
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: windows-${{ matrix.python }}
           path: test-results/
           if-no-files-found: warn
           retention-days: 7
@@ -185,7 +221,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [scope, quality, core, browser, runtime-python39, install-script, desktop-dependencies]
+    needs: [scope, quality, core, windows, browser, runtime-python39, install-script, desktop-dependencies]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
