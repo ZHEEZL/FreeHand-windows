@@ -34,12 +34,28 @@ async function merge(input, output, { version, channel, macSigned }) {
   settings(version, channel, macSigned);
   if (fs.existsSync(output)) throw new Error("Output directory must not already exist");
   const { mac, linux, win } = assets(version);
-  const sources = [
-    ["Freehand-macos-15-intel", "latest-mac.yml", [mac[0], mac[2]]],
-    ["Freehand-macos-15", "latest-mac.yml", [mac[1], mac[3]]],
-    ["Freehand-ubuntu-24.04", "latest-linux.yml", linux],
-    ["Freehand-windows-latest", "latest.yml", win],
-  ];
+  const hasDir = (name) => fs.existsSync(path.join(input, name));
+  const hasMac = hasDir("Freehand-macos-15-intel") || hasDir("Freehand-macos-15");
+  const hasLinux = hasDir("Freehand-ubuntu-24.04");
+  const hasWin = hasDir("Freehand-windows-latest");
+  if (!hasMac && !hasLinux && !hasWin) throw new Error("No platform artifacts found");
+  const sources = [];
+  const manifests = [];
+  if (hasMac) {
+    sources.push(
+      ["Freehand-macos-15-intel", "latest-mac.yml", [mac[0], mac[2]]],
+      ["Freehand-macos-15", "latest-mac.yml", [mac[1], mac[3]]],
+    );
+    manifests.push(["latest-mac.yml", mac]);
+  }
+  if (hasLinux) {
+    sources.push(["Freehand-ubuntu-24.04", "latest-linux.yml", linux]);
+    manifests.push(["latest-linux.yml", linux]);
+  }
+  if (hasWin) {
+    sources.push(["Freehand-windows-latest", "latest.yml", win]);
+    manifests.push(["latest.yml", win]);
+  }
   const entries = new Map(), copies = new Map(), metadata = new Map();
   for (const [directory, manifest, expected] of sources) {
     const root = path.join(input, directory);
@@ -60,6 +76,11 @@ async function merge(input, output, { version, channel, macSigned }) {
         const blockmap = `${source}.blockmap`;
         if (!fs.lstatSync(blockmap).isFile() || !fs.statSync(blockmap).size) throw new Error("Missing blockmap");
         copies.set(`${file.url}.blockmap`, blockmap);
+      } else if (manifest === "latest.yml") {
+        const blockmap = `${source}.blockmap`;
+        if (fs.existsSync(blockmap) && fs.lstatSync(blockmap).isFile() && fs.statSync(blockmap).size) {
+          copies.set(`${file.url}.blockmap`, blockmap);
+        }
       }
     }
     if (metadata.has(manifest)) {
@@ -71,7 +92,7 @@ async function merge(input, output, { version, channel, macSigned }) {
   }
   fs.mkdirSync(output, { recursive: true });
   for (const [name, source] of copies) fs.copyFileSync(source, path.join(output, name));
-  for (const [manifest, names] of [["latest-mac.yml", mac], ["latest-linux.yml", linux], ["latest.yml", win]]) {
+  for (const [manifest, names] of manifests) {
     const original = metadata.get(manifest);
     const info = { version, files: names.map((name) => entries.get(name)), path: names[0],
       sha512: entries.get(names[0]).sha512, freehandUpdateChannel: channel,
@@ -109,12 +130,23 @@ function publish(directory, { version, channel, macSigned, commit }, run = execF
     if (object.type !== "commit" || object.sha !== commit) throw new Error("Existing tag points to another commit");
   }
   const { mac, linux, win } = assets(version);
-  const expected = [...mac, ...linux, ...win, ...mac.map((name) => `${name}.blockmap`),
-    "latest-mac.yml", "latest-linux.yml", "latest.yml", "SHA256SUMS-desktop.txt"].sort();
-  if (JSON.stringify(fs.readdirSync(directory).sort()) !== JSON.stringify(expected)) {
+  const present = fs.readdirSync(directory).sort();
+  const manifests = ["latest-mac.yml", "latest-linux.yml", "latest.yml"].filter((name) => present.includes(name));
+  if (!manifests.length) throw new Error("Release directory must contain at least one platform manifest");
+  const expected = ["SHA256SUMS-desktop.txt", ...manifests];
+  if (manifests.includes("latest-mac.yml")) expected.push(...mac, ...mac.map((name) => `${name}.blockmap`));
+  if (manifests.includes("latest-linux.yml")) expected.push(...linux);
+  if (manifests.includes("latest.yml")) {
+    expected.push(...win);
+    for (const name of win) {
+      if (present.includes(`${name}.blockmap`)) expected.push(`${name}.blockmap`);
+    }
+  }
+  expected.sort();
+  if (JSON.stringify(present) !== JSON.stringify(expected)) {
     throw new Error("Release directory must contain exactly the merged desktop assets");
   }
-  for (const manifest of ["latest-mac.yml", "latest-linux.yml", "latest.yml"]) {
+  for (const manifest of manifests) {
     const info = yaml.load(fs.readFileSync(path.join(directory, manifest), "utf8"));
     if (info.version !== version || info.freehandUpdateChannel !== channel
       || (manifest === "latest-mac.yml" && info.freehandMacSigned !== macSigned)) {
@@ -123,7 +155,7 @@ function publish(directory, { version, channel, macSigned, commit }, run = execF
   }
   const files = expected.map((name) => path.join(directory, name));
   const notes = [`Desktop ${channel} build. Verify installation and upgrades on each target before publishing.`];
-  if (!macSigned) {
+  if (!macSigned && manifests.includes("latest-mac.yml")) {
     notes.push("macOS previews are ad-hoc signed, not notarized. Install manually; no in-place Mac updates.");
   }
   notes.push("Users of 0.1.0/0.1.1 must install a release containing the new updater manually once.");

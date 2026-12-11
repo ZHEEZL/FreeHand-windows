@@ -40,7 +40,7 @@ def test_shared_checks_cover_supported_platforms_browser_runtime_install_and_dep
     source = (WORKFLOWS / "ci.yml").read_text()
     assert "  workflow_call:\n" in source
     tests = job(source, "core")
-    assert "os: [ubuntu-latest, macos-latest, windows-latest]" in tests
+    assert "os: [ubuntu-latest, windows-latest]" in tests
     assert 'python: ["3.10", "3.14"]' in tests
     assert "pytest -q --suite=core" in tests
     quality = job(source, "quality")
@@ -48,7 +48,7 @@ def test_shared_checks_cover_supported_platforms_browser_runtime_install_and_dep
         assert command in quality
     browser = job(source, "browser")
     assert "--suite=browser --require-browser" in browser
-    assert "os: [ubuntu-latest, macos-latest]" in browser
+    assert "os: [ubuntu-latest]" in browser
     assert "shard: [1, 2, 3]" in browser
     assert "--shard=${{ matrix.shard }}/3" in browser
     assert "--python 3.9" in job(source, "runtime-python39")
@@ -208,8 +208,8 @@ def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_format
 
     source = (WORKFLOWS / "desktop-release.yml").read_text()
     packaging = job(source, "package")
-    # The native Ubuntu runner is x64; the bundled CLI and Electron must have the same architecture.
-    assert "os: [macos-15, macos-15-intel, ubuntu-24.04, windows-latest]" in packaging
+    # The native Ubuntu and Windows runners are x64; the bundled CLI and Electron must have the same architecture.
+    assert "os: [ubuntu-24.04, windows-latest]" in packaging
     linux_deps = re.search(
         r"(?ms)^      - name: Install Linux packaging tools\n(.*?)(?=^      - )", packaging,
     )

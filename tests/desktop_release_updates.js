@@ -161,3 +161,20 @@ test("publication rejects mismatched channel/signing metadata and unexpected fil
   assert.throws(() => publish(f.output, options, gh.run), /exactly the merged desktop assets/);
   assert.ok(gh.calls.every((args) => args[0] === "api"));
 });
+
+test("Linux and Windows releases merge and publish with Windows blockmap without macOS", async (t) => {
+  const f = fixture(t);
+  fs.rmSync(path.join(f.input, "Freehand-macos-15"), { recursive: true });
+  fs.rmSync(path.join(f.input, "Freehand-macos-15-intel"), { recursive: true });
+  fs.writeFileSync(path.join(f.input, "Freehand-windows-latest/Freehand-Setup-0.2.0.exe.blockmap"), "win-blockmap");
+  await merge(f.input, f.output, options);
+  assert.ok(fs.existsSync(path.join(f.output, "Freehand-Setup-0.2.0.exe.blockmap")));
+  assert.ok(!fs.existsSync(path.join(f.output, "latest-mac.yml")));
+  const gh = github();
+  publish(f.output, options, gh.run);
+  const args = gh.calls.at(-1);
+  assert.ok(args.some((arg) => arg.endsWith("Freehand-Setup-0.2.0.exe")));
+  assert.ok(args.some((arg) => arg.endsWith("Freehand-Setup-0.2.0.exe.blockmap")));
+  assert.ok(args.some((arg) => arg.endsWith("latest.yml")));
+  assert.ok(args.some((arg) => arg.endsWith("latest-linux.yml")));
+});

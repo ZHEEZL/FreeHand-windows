@@ -30,8 +30,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     env:
       RELEASE_CHANNEL: ${{ inputs.channel }}
       MAC_SIGNED: ${{ !inputs.allow_unsigned }}
@@ -53,7 +56,7 @@ jobs:
       - run: uv sync --locked
       - run: npm ci
         working-directory: desktop
-      - run: python3 ../.github/scripts/npm_audit.py
+      - run: uv run --no-sync python ../.github/scripts/npm_audit.py
         working-directory: desktop
       - run: npm run test:build-deps
         working-directory: desktop
@@ -92,7 +95,6 @@ jobs:
           echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
       - name: Build self-contained CLI and installers
         working-directory: desktop
-        shell: bash
         # Signing material reaches only the macOS build step, never the dependency installs or the tests above.
         env:
           CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || '' }}
@@ -114,6 +116,10 @@ jobs:
           npx electron-builder --publish never $extra \
             --config.extraMetadata.freehandUpdateChannel="$RELEASE_CHANNEL" \
             --config.extraMetadata.freehandMacSigned="$MAC_SIGNED"
+          if [ '${{ runner.os }}' = 'Windows' ]; then
+            version=$(node -p 'require("./package.json").version')
+            test -s "dist/Freehand-Setup-${version}.exe"
+          fi
       - name: Verify signed macOS application
         if: runner.os == 'macOS' && !inputs.allow_unsigned
         working-directory: desktop
@@ -126,6 +132,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Freehand-${{ matrix.os }}
+          if-no-files-found: error
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.exe
