@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://microsoft.github.io/FreeHand/"><img alt="Project Page" src="https://img.shields.io/badge/project_page-FreeHand-FF8A2A?style=for-the-badge&labelColor=0B0B0C"></a>
+  <a href="https://github.com/ZHEEZL/FreeHand-windows/releases"><img alt="Windows Releases" src="https://img.shields.io/badge/Windows-Installer-0078D4?style=for-the-badge&logo=windows&logoColor=white&labelColor=0B0B0C"></a>
+  <a href="https://microsoft.github.io/FreeHand/"><img alt="Upstream Project Page" src="https://img.shields.io/badge/upstream-FreeHand-FF8A2A?style=for-the-badge&labelColor=0B0B0C"></a>
   <a href="https://arxiv.org/abs/2612.02442"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2612.02442-FF4A4A?style=for-the-badge&logo=arxiv&logoColor=white&labelColor=0B0B0C"></a>
-  <a href="https://pypi.org/project/freehand-ai/"><img alt="PyPI" src="https://img.shields.io/pypi/v/freehand-ai?style=for-the-badge&logo=pypi&logoColor=white&labelColor=0B0B0C&color=0E9FD8"></a>
   <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10+-D43DD0?style=for-the-badge&logo=python&logoColor=white&labelColor=0B0B0C"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3A78FF?style=for-the-badge&labelColor=0B0B0C"></a>
 </p>
@@ -17,79 +17,128 @@
 
 # Freehand
 
+> **Windows-native fork of [microsoft/FreeHand](https://github.com/microsoft/FreeHand)** with native Windows support,
+> a Windows Desktop installer (`Freehand-Setup-*.exe`), PowerShell-first execution, Google Account OAuth & Gemini API
+> support, and large-folder snapshot safeguards.
+
 <!-- agentopt-series-line:start -->
 > 🧭 **Freehand is part of the AgentOpt series**, which covers each part of an agent system: [SkillLens](https://microsoft.github.io/SkillLens/) · [SkillOpt](https://microsoft.github.io/SkillOpt/) · [Resource2Skill](https://microsoft.github.io/Resource2Skill/) · [EnvOpt](https://microsoft.github.io/EnvOpt/) · [EvalOpt](https://microsoft.github.io/EvalOpt/) · **Freehand**. See the [AgentOpt series page](https://microsoft.github.io/SkillOpt/agentopt/).
 <!-- agentopt-series-line:end -->
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/392718?utm_source=trendshift-badge&utm_medium=badge&utm_campaign=badge-trendshift-392718" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/392718/daily?language=Python" alt="microsoft%2FFreeHand | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/392718?utm_source=trendshift-badge&utm_medium=badge&utm_campaign=badge-trendshift-392718" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/392718/weekly?language=Python" alt="microsoft%2FFreeHand | Trendshift" width="250" height="55"/></a>
-</p>
-
 **An agent harness that leaves the decisions to the model.**
 
-Freehand gives a frontier model a runtime description of about 200 words, one `bash` tool, and control over its own
-context. Against Codex, Claude Code, Gemini CLI, OpenCode, Pi and DeepSeek Harness, on five benchmarks with three model
-families, it scored highest and cost least in every setting we ran, and it was fastest on average.
+Freehand gives a frontier model a runtime description of about 200 words, one shell tool (`bash`), and control over its
+own context. Against Codex, Claude Code, Gemini CLI, OpenCode, Pi and DeepSeek Harness, on five benchmarks with three
+model families, it scored highest and cost least in every setting upstream ran, and it was fastest on average.
 
 **Use it with a frontier model.** Freehand leaves the decisions to the model, so it pays off when the model can make
 them well: with weaker models, traditional harnesses still do better ([Results](#results)).
 
-[Quick start](#quick-start) · [Paper](https://arxiv.org/abs/2612.02442) · [Usage](docs/usage.md) · [Gateways](docs/gateway.md) ·
-[Benchmarks](docs/benchmarks.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md)
+[Install](#install) · [Quick start](#quick-start) · [Windows features](#whats-different-in-this-windows-fork) ·
+[Providers](#models-and-providers) · [Paper](https://arxiv.org/abs/2612.02442) · [Usage](docs/usage.md) ·
+[Security](docs/security.md)
 
-> Alpha. **Freehand has no sandbox:** the model's commands run with your permissions and nothing asks first. Use a
-> container or VM for code you do not trust ([how](docs/container.md)), and read the
-> [security model](docs/security.md).
+> **No sandbox:** the model's commands run with your permissions and nothing asks first. Use a container or VM for code
+> you do not trust ([how](docs/container.md)), and read the [security model](docs/security.md).
 
 <p align="center">
   <img src="docs/assets/readme-header-benchmarks.png" alt="Freehand versus first-party harnesses, OpenCode, Pi and DeepSeek Harness, averaged over five benchmarks with GPT-6-astra and Claude Opus 5.5: best mean score (63.2%), lowest mean cost per task ($3.41) and fastest mean normalized time per task (31.7 minutes).">
 </p>
 
-## News
+## What's different in this Windows fork
 
-- **[2026.12]** 📄 Released the [Freehand paper](https://arxiv.org/abs/2612.02442) and open-sourced `freehand-ai` on [PyPI](https://pypi.org/project/freehand-ai/).
+- **Native Windows Desktop installer:** download `Freehand-Setup-<version>.exe` from
+  [GitHub Releases](https://github.com/ZHEEZL/FreeHand-windows/releases) — bundles the Python runtime and CLI with no
+  separate setup required.
+- **Native Windows PowerShell by default:** on Windows, commands run in **PowerShell** (`pwsh.exe` → `powershell.exe` →
+  `cmd.exe` → Git Bash) with UTF-8 output (no CP866/OEM mojibake), accurate exit codes, Windows-aware tool descriptions,
+  and an integrated PowerShell terminal. Switch anytime in **Settings → General → Commands and network → Shell** (or
+  `config.json` / `FREEHAND_SHELL`).
+- **Silent background subprocesses:** all background `git`, shell, hook, and MCP calls use `CREATE_NO_WINDOW`, preventing
+  flashing `conhost.exe` console windows.
+- **Windows-compatible runtime & ACP:** `msvcrt` file locking, `taskkill /F /T` process-tree cancellation, binary stdio
+  framing, and loopback TCP fallback for ACP MCP when `AF_UNIX` is unavailable.
+- **Google Account OAuth & Gemini API:** sign in with a Google AI Studio API key (`freehand login gemini`, defaulting to
+  `gemini-2.5-flash` for free-tier compatibility) or a Google Cloud Desktop OAuth Client ID (`freehand login google` or
+  directly in the Desktop UI).
+- **Large-folder snapshot protection:** skips binaries/archives (`*.exe`, `*.dll`, `*.pak`, `*.zip`, etc.), disables
+  `/undo` automatically on drive roots (`C:\`, `D:\`) and folders exceeding 10,000 files or 100 MB before `git add -A`,
+  so heavy directories never hang tool startup or bloat `~/.freehand/snapshots`.
 
 ## Install
 
-Supported platforms: **macOS and Linux**. The CLI and web interface also run in Linux under WSL2.
-**Native Windows: coming soon.** Desktop builds target macOS (Apple Silicon and Intel) and Linux (x64);
-see [desktop/README.md](desktop/README.md) for build details.
+Supported platforms: **Windows (native x64), Linux, and macOS**.
 
-On macOS or Linux:
+### Windows — Desktop app (recommended)
 
-```bash
-curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+Download and run **`Freehand-Setup-<version>.exe`** from
+[GitHub Releases](https://github.com/ZHEEZL/FreeHand-windows/releases).
+
+> When upgrading from an older build manually, close Freehand (and stop any background `freehand.exe` process) before
+> running the new installer.
+
+### Windows — CLI via PowerShell
+
+```powershell
+irm https://raw.githubusercontent.com/ZHEEZL/FreeHand-windows/main/install.ps1 | iex
 ```
 
-Or install from [PyPI](https://pypi.org/project/freehand-ai/) (Python 3.10+):
+Or with [uv](https://docs.astral.sh/uv/) (Python 3.10+):
 
-```bash
-pip install freehand-ai
-# or: uv tool install freehand-ai
+```powershell
+uv tool install --python 3.12 git+https://github.com/ZHEEZL/FreeHand-windows
 ```
 
-The script installs [uv](https://docs.astral.sh/uv/) if it is missing, then Freehand with its own Python 3.12. If you
-already have uv, the same thing is `uv tool install --python 3.12 git+https://github.com/microsoft/FreeHand`.
-`freehand update` upgrades the uv tool installation. To work on Freehand itself, see [Development](#development).
+### Linux and macOS
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/ZHEEZL/FreeHand-windows/main/install.sh | sh
+```
+
+Or install with `uv`:
+
+```bash
+uv tool install --python 3.12 git+https://github.com/ZHEEZL/FreeHand-windows
+```
+
+Linux desktop packages (`.AppImage`, `.deb`, `.rpm`) are also published on
+[GitHub Releases](https://github.com/ZHEEZL/FreeHand-windows/releases). To build the desktop app from source, see
+[Desktop app](#desktop-app) and [desktop/README.md](desktop/README.md).
 
 ## Quick start
 
-### Terminal
+### Terminal (Windows PowerShell / Linux / macOS)
 
-```bash
-freehand login            # Continue with ChatGPT (Plus or Pro); or an API key: freehand login openai | anthropic
-cd your/project
-freehand                  # interactive session in this directory
-freehand -c               # continue the last session here
-freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
-freehand web              # the same sessions in a browser window
+```powershell
+freehand login                       # Sign in with ChatGPT (Plus or Pro)
+freehand login gemini --default      # Or use a Google AI Studio API key (GEMINI_API_KEY)
+freehand login google                # Or sign in with a Google Cloud Desktop OAuth client ID
+cd your\project
+freehand                             # Interactive session in this directory
+freehand -c                          # Continue the last session here
+freehand -p "fix the failing test"   # Headless: activity on stderr, final summary on stdout
+freehand web                         # Open the browser interface
 ```
 
-Every command, key, slash command and setting is in [docs/usage.md](docs/usage.md) and
+Every command, shortcut, slash command and setting is in [docs/usage.md](docs/usage.md) and
 [docs/config.md](docs/config.md).
 
-### Desktop app (beta)
+### Choosing the shell on Windows
+
+By default on Windows, Freehand resolves shells in this order:
+`pwsh.exe` (PowerShell 7+) → `powershell.exe` (Windows PowerShell 5.1) → `cmd.exe` → Git Bash.
+
+You can override this in **Settings → General → Commands and network → Shell**, in `~/.freehand/config.json`:
+
+```json
+{
+  "shell": "powershell"
+}
+```
+
+Valid values: `"auto"`, `"pwsh"`, `"powershell"`, `"cmd"`, `"bash"` (or set the `FREEHAND_SHELL` environment variable).
+
+### Desktop app
 
 <p align="center">
   <img src="docs/assets/desktop-demo.webp" width="900" alt="The Freehand desktop app opens with its animated logo. In the textkit project, the request 'Add a word_count function to textkit.py, with tests.' GPT-6-astra reads the code, adds the function and seven tests, runs them, and reports that all 12 tests pass.">
@@ -97,28 +146,23 @@ Every command, key, slash command and setting is in [docs/usage.md](docs/usage.m
   <sub>GPT-6-astra in the desktop app, from launch. The model's 22 seconds of work play at 2× speed.</sub>
 </p>
 
-The desktop app is optional. It puts files, changes, Git and a terminal next to the conversation, and shares its
-sessions and settings with the terminal, so a session started in one continues in the other.
+The desktop app puts files, diffs, Git and a terminal next to the conversation, and shares its sessions and settings
+with the CLI, so a session started in one continues in the other.
 
-Unsigned preview installers (macOS Apple Silicon `.dmg`/`.zip` and Linux `.AppImage`, `.deb` and `.rpm`) are
-available on [GitHub Releases](https://github.com/microsoft/FreeHand/releases). Because signed and notarized macOS
-builds are not published yet, drag **Freehand.app** into **Applications** and clear the quarantine attribute once
-before opening:
+Installers for **Windows** (`Freehand-Setup-*.exe`) and **Linux** (`.AppImage`, `.deb`, `.rpm`) are published on
+[GitHub Releases](https://github.com/ZHEEZL/FreeHand-windows/releases).
 
-```bash
-xattr -cr /Applications/Freehand.app
-```
-
-Or build it from source (Node 22.12 or later, and `freehand` from [Install](#install)):
+To build from source (requires **Node 22.12** or later and `uv`):
 
 ```bash
-git clone https://github.com/microsoft/FreeHand.git && cd FreeHand/desktop
+git clone https://github.com/ZHEEZL/FreeHand-windows.git && cd FreeHand-windows/desktop
 npm install
-npm run app        # builds desktop/dist/mac-arm64/Freehand.app; `npm start` runs it without building
+npm run bundle:cli
+npx electron-builder --publish never
 ```
 
-Sign in from the app, or with `freehand login`. More in [desktop/README.md](desktop/README.md),
-[docs/web-ui.md](docs/web-ui.md) and [docs/workbench.md](docs/workbench.md).
+Or run directly in development mode without packaging (`npm start` inside `desktop/`). More in
+[desktop/README.md](desktop/README.md), [docs/web-ui.md](docs/web-ui.md) and [docs/workbench.md](docs/workbench.md).
 
 ## The idea
 
@@ -138,31 +182,24 @@ For weaker models these presets are a crutch; for frontier models they become a 
 | Decision | Typical harness | Freehand |
 |---|---|---|
 | How to approach the task (strategy) | rules, workflows and reminders in a long system prompt | a purely descriptive runtime prompt, with no rules |
-| What tools to use (execution) | dozens of pre-designed tools | one `bash` tool, from which the model builds what the task needs |
+| What tools to use (execution) | dozens of pre-designed tools | one shell tool (`bash`), from which the model builds what the task needs |
 | How long a command runs (execution) | fixed timeouts and poll intervals | the model sets each command's timeout and can run jobs detached |
 | What stays in context (memory) | automatic compaction at a fixed threshold | the model manages its own context at runtime |
 
-Automatic compaction is still available as an option and is off by default. If you prefer it, turn it on in
-**Settings → Context** or in `config.json`; see [docs/config.md](docs/config.md#optional-context-compaction).
-While it is off, a last-resort fallback summarizes only when the context would no longer fit the model's window, so
-a small model does not end its turn there.
-Its implementation is adapted from [pi](https://github.com/badlogic/pi-mono).
+Automatic compaction is available as an option and is off by default. Turn it on in **Settings → Context** or in
+`config.json`; see [docs/config.md](docs/config.md#optional-context-compaction). While it is off, a last-resort
+fallback summarizes only when the context would no longer fit the model's window. Its implementation is adapted from
+[pi](https://github.com/badlogic/pi-mono).
 
-Before the task begins the model sees about 0.35K tokens and one tool. After every turn it also sees its own meter:
-context size, tokens (with the cached share), cost and elapsed time.
+Before the task begins the model sees about 0.35K tokens and one tool. After every turn it sees its own meter:
+context size, tokens (with cached share), cost and elapsed time.
 
-The model-facing side stays this small on purpose. The human-facing side is complete: the desktop app (beta), a
-browser interface (`freehand web`) and a terminal interface, with streaming Markdown, interrupt, sessions and resume,
-per-turn undo, model switching, cost and context display, and HTML export.
 [`freehand acp`](docs/acp.md) also exposes the same agent over ACP v1 for editors and other local clients.
 
 ## Results
 
-Across 11 settings (five benchmarks with GPT-6-astra, Claude Opus 5.5 and Gemini 4 Carbon), Freehand had the highest
-score and the lowest cost in every one, and the shortest mean time per task. Against the first-party harnesses it
-scored 5.1 points higher at 45% lower cost, and it also beat OpenCode, Pi, DeepSeek Harness and the bash-only
-mini-swe-agent. In a controlled side-by-side rerun on the same machines and API endpoints, each of the other harnesses
-took 17–62% longer.
+Across 11 settings reported in the upstream paper (five benchmarks with GPT-6-astra, Claude Opus 5.5 and Gemini 4
+Carbon), Freehand had the highest score and the lowest cost in every one, and the shortest mean time per task.
 
 | Benchmark | Model | Freehand (score · cost per task) | First-party harness (score · cost per task) |
 |---|---|---|---|
@@ -178,28 +215,28 @@ took 17–62% longer.
 | AutomationBench | GPT-6-astra | **49.5%** · **$0.61** | Codex 44.8% · $0.89 |
 | | Claude Opus 5.5 | **54.4%** · **$0.19** | Claude Code 47.9% · $0.27 |
 
-With lower-tier models the order reverses. On Terminal-Bench 4 the first-party harness scores higher with GPT-6 Sol
-(Codex 34.9% vs. 29.2%), Claude Sonnet 5.5 (Claude Code 41.6% vs. 34.9%) and DeepSeek V4.1 Flash (DeepSeek Harness
-28.9% vs. 23.8%). Freehand is built for frontier models; with a smaller model, that model's first-party harness may
-serve you better.
-
-The other baselines, ablations and analysis are in the paper; [docs/benchmarks.md](docs/benchmarks.md) shows how to
-run the benchmarks with Freehand.
+With lower-tier models the order reverses; Freehand is designed for frontier models. See
+[docs/benchmarks.md](docs/benchmarks.md) for benchmark reproduction details.
 
 ## Models and providers
 
 | Provider | How to sign in |
 |---|---|
-| OpenAI (default) | `freehand login`, with a ChatGPT Plus or Pro plan, or `freehand login openai` with an API key |
+| OpenAI (default) | `freehand login` with a ChatGPT Plus or Pro plan, or `freehand login openai` with an API key |
+| Google Gemini API | `freehand login gemini` with a [Google AI Studio](https://aistudio.google.com/apikey) key (`GEMINI_API_KEY`, defaults to `gemini-2.5-flash`) |
+| Google Account (OAuth) | `freehand login google --client-id <ID>` (or `FREEHAND_GOOGLE_CLIENT_ID`, or enter your Google Cloud Desktop OAuth client ID in the Desktop UI) |
+| Google Vertex AI | `pip install 'freehand-ai[vertex]'` and `gcloud auth application-default login`, then `freehand login vertex` or `freehand login vertex-claude` |
 | Anthropic | `freehand login anthropic`, then `freehand --provider anthropic` |
 | GitHub Copilot (experimental) | [Install the optional SDK](docs/copilot.md), then `freehand login copilot` |
-| Amazon Bedrock | `freehand login bedrock` (Claude) or `freehand login bedrock-openai`, with a Bedrock API key and a region |
-| Azure OpenAI, Claude in Microsoft Foundry | `freehand login azure` or `freehand login azure-claude`, with an API key, the resource and the deployment |
-| Google Vertex AI | `pip install 'freehand-ai[vertex]'` and `gcloud auth application-default login`, then `freehand login vertex` (Gemini) or `freehand login vertex-claude`, with the project |
-| Any OpenAI-compatible Chat Completions API | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
-| A gateway such as LiteLLM, for GPT, Claude and Gemini behind one key | [docs/gateway.md](docs/gateway.md) |
+| Amazon Bedrock | `freehand login bedrock` (Claude) or `freehand login bedrock-openai` |
+| Azure OpenAI / Foundry Claude | `freehand login azure` or `freehand login azure-claude` |
+| Any OpenAI-compatible API | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
+| Gateways (e.g. LiteLLM) | [docs/gateway.md](docs/gateway.md) |
 
-`/model` switches the model, and the provider with it, in a running session.
+> Note: Google consumer subscriptions (such as Google AI Pro) are billed separately from Gemini API / Google Cloud
+> quotas. A Google AI Studio API key includes a free tier on supported models such as `gemini-2.5-flash`.
+
+`/model` switches the model — and the provider with it — inside a running session.
 
 ## Security
 
@@ -219,13 +256,19 @@ report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-git clone https://github.com/microsoft/FreeHand.git && cd FreeHand
+git clone https://github.com/ZHEEZL/FreeHand-windows.git && cd FreeHand-windows
 uv sync --extra dev
-uv run pyflakes src tests
-uv run pytest -q
+uv run pyflakes src tests .github/scripts
+uv run pytest -q tests/test_windows.py
 ```
 
-The code layout and the rules for a change are in [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+For the full local core check (3 parallel shards):
+
+```bash
+uv run --no-sync python .github/scripts/ci.py parallel --shards 3 -- uv run --no-sync pytest -q --suite=core
+```
+
+The code layout and rules for changes are in [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 <!-- agentopt-series:start -->
 ## 🧭 AgentOpt Series
@@ -239,18 +282,14 @@ Freehand is part of the **AgentOpt** series from Microsoft Research. Each projec
 | Resource2Skill | Distills human tutorials and resources into executable agent skills | [arXiv](https://arxiv.org/abs/2606.29538) | [Code](https://github.com/microsoft/Resource2Skill) | [Project page](https://microsoft.github.io/Resource2Skill/) |
 | EnvOpt | Builds the training environments an agent needs | [arXiv](https://arxiv.org/abs/2611.41901) | [Code](https://github.com/microsoft/EnvOpt) | [Project page](https://microsoft.github.io/EnvOpt/) |
 | EvalOpt | Evolves evaluators for open-ended tasks from human feedback | [arXiv](https://arxiv.org/abs/2612.02431) | [Code](https://github.com/microsoft/EvalOpt) | [Project page](https://microsoft.github.io/EvalOpt/) |
-| **Freehand** (this repo) | An agent harness that leaves the decisions to the model | [arXiv](https://arxiv.org/abs/2612.02442) | [Code](https://github.com/microsoft/FreeHand) | [Project page](https://microsoft.github.io/FreeHand/) |
+| **Freehand** (upstream) | An agent harness that leaves the decisions to the model | [arXiv](https://arxiv.org/abs/2612.02442) | [Code](https://github.com/microsoft/FreeHand) | [Project page](https://microsoft.github.io/FreeHand/) |
 
 More AgentOpt projects are on the way. Overview: [AgentOpt series page](https://microsoft.github.io/SkillOpt/agentopt/).
 <!-- agentopt-series:end -->
 
-## Contributing
-
-This project welcomes contributions and suggestions. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
 ## Citation
 
-If you find Freehand useful in your research, please cite:
+If you find Freehand useful in your research, please cite the original Microsoft Research paper:
 
 ```bibtex
 @article{zeng2026freehand,
