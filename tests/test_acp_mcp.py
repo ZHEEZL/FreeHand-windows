@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import sys
 import threading
 import time
@@ -176,10 +175,9 @@ for line in sys.stdin:
     finally:
         b.close()
     assert proc.poll() is not None
+    from test_acp import _pid_alive
     for _ in range(50):
-        try:
-            os.kill(child, 0)
-        except ProcessLookupError:
+        if not _pid_alive(child):
             break
         time.sleep(.02)
     else:

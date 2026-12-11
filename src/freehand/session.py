@@ -831,14 +831,12 @@ def trash(d: Path) -> Path:
             except OSError:
                 raise RuntimeError("the model is working in that session in another Freehand; stop it there "
                                    "first") from None
+            f.seek(0)
             try:
-                return _move_to_trash(d)
-            finally:
-                f.seek(0)
-                try:
-                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-                except OSError:
-                    pass
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+    # Windows refuses to move a directory while a file handle inside it is open.
     return _move_to_trash(d)
 
 

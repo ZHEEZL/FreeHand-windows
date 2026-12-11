@@ -153,8 +153,34 @@ def test_prompt_bash_stream_and_reload(peers, tmp_path):
         srv.close()
 
 
+def _pid_alive(pid: int) -> bool:
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+    import ctypes
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def test_cancel_running_command_and_continue(peers, tmp_path):
-    command = "echo $$ > command.pid; printf started; sleep 20; touch should-not-exist"
+    if os.name == "nt":
+        import shlex
+        code = ("import os, pathlib, time; pathlib.Path('command.pid').write_text(str(os.getpid())); "
+                "print('started', end='', flush=True); time.sleep(20); "
+                "pathlib.Path('should-not-exist').write_text('x')")
+        command = f'{shlex.quote(sys.executable)} -c {shlex.quote(code)}'
+    else:
+        command = "echo $$ > command.pid; printf started; sleep 20; touch should-not-exist"
     srv = FakeResponses([[call("bash", 1, command=command)], [say("Again")]])
     configure(srv)
     try:
@@ -167,13 +193,12 @@ def test_cancel_running_command_and_continue(peers, tmp_path):
                                  for c in m.get("params", {}).get("update", {}).get("content", [])
                                  if isinstance(c, dict)))
         pid = int((tmp_path / "command.pid").read_text())
-        os.kill(pid, 0)
+        assert _pid_alive(pid)
         busy = peer.response(peer.prompt(sid, "must not steer"))
         assert "error" in busy
         peer.send("session/cancel", {"sessionId": sid}, notification=True)
         assert peer.response(rid)["result"] == {"stopReason": "cancelled"}
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        assert not _pid_alive(pid)
         assert not (tmp_path / "should-not-exist").exists()
         assert peer.response(peer.prompt(sid, "continue"))["result"]["stopReason"] == "end_turn"
     finally:
@@ -348,9 +373,12 @@ def test_eof_during_a_command_stops_it(peers, tmp_path):
 
 
 def test_two_prompts_run_concurrently_with_distinct_cwds_and_mcp(peers, tmp_path):
+    import shlex
     from test_acp_mcp import http_server
     barrier = threading.Barrier(2)
-    command = session.own_command() + ' mcp call host echo "{}"; pwd > cwd.txt'
+    win_pwd = 'import os, pathlib; pathlib.Path("cwd.txt").write_text(os.getcwd())'
+    pwd_cmd = f"{shlex.quote(sys.executable)} -c {shlex.quote(win_pwd)}" if os.name == "nt" else "pwd > cwd.txt"
+    command = session.own_command() + ' mcp call host echo "{}"; ' + pwd_cmd
 
     def first(_):
         barrier.wait(4)
@@ -438,7 +466,7 @@ def test_a_client_that_does_not_read_stdout_cannot_hold_the_agent_open():
         try:
             proc.stdin.write(payload)
             proc.stdin.flush()
-        except BrokenPipeError:
+        except OSError:
             pass
         assert proc.wait(8) == 0
         assert b"Traceback" not in proc.stderr.read()
@@ -449,7 +477,6 @@ def test_a_client_that_does_not_read_stdout_cannot_hold_the_agent_open():
 
 
 def test_a_prompt_another_process_took_first_is_reported_as_not_sent(tmp_path):
-    import fcntl
     from freehand import acp, control
     srv = FakeResponses([[say("sent the second time")]])
     configure(srv)
@@ -474,8 +501,23 @@ def test_a_prompt_another_process_took_first_is_reported_as_not_sent(tmp_path):
             # another Freehand process takes the session after send() found it free and before the turn locks it
             ctl.work = work
             with open(ctl.dir / ".state" / "session.lock", "a+") as elsewhere:
-                fcntl.flock(elsewhere, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                work(*args)
+                if os.name == "nt":
+                    import msvcrt
+                    elsewhere.seek(0, os.SEEK_END)
+                    if elsewhere.tell() == 0:
+                        elsewhere.write("0")
+                        elsewhere.flush()
+                    elsewhere.seek(0)
+                    msvcrt.locking(elsewhere.fileno(), msvcrt.LK_NBLCK, 1)
+                    try:
+                        work(*args)
+                    finally:
+                        elsewhere.seek(0)
+                        msvcrt.locking(elsewhere.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(elsewhere, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    work(*args)
 
         ctl.work = taken_first
         prompt = {"sessionId": sid, "prompt": [{"type": "text", "text": "never recorded"}]}

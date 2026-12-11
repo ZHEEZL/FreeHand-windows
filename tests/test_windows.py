@@ -144,8 +144,51 @@ def test_acp_stdio_windows_avoids_select_and_set_blocking(monkeypatch):
     wire = acp.Stdio()
     wire.send({"jsonrpc": "2.0", "id": 1, "result": "ok"})
     wire.done.set()
-    wire.write()
+    wire.thread.join(5)
     assert json.loads(written.decode().strip())["result"] == "ok"
+
+
+def test_acp_stdio_windows_releases_sender_on_stall(monkeypatch):
+    import os
+    import threading
+    monkeypatch.setattr(acp, "_is_windows", lambda: True)
+    read_end, write_end = os.pipe()
+    monkeypatch.setattr(acp.sys, "stdout", os.fdopen(write_end, "w"))
+    monkeypatch.setattr(acp.Stdio, "STALL_S", .2)
+    wire = acp.Stdio()
+    sender = threading.Thread(target=lambda: [wire.send({"n": n, "text": "x" * 1000}) for n in range(1000)],
+                              daemon=True)
+    try:
+        sender.start()
+        sender.join(3)
+        assert not sender.is_alive() and wire.stopped.is_set()
+    finally:
+        wire.done.set()
+        wire.thread.join(2)
+        os.close(read_end)
+        acp.sys.stdout.close()
+
+
+def test_acp_mcp_broker_tcp_fallback_without_af_unix(monkeypatch, tmp_path):
+    from freehand import acp_mcp, mcp
+    from test_acp_mcp import http_server
+
+    monkeypatch.delattr(acp_mcp.socket, "AF_UNIX", raising=False)
+    with http_server("win-tcp") as (spec, _, _, _):
+        broker = acp_mcp.Broker(tmp_path, acp_mcp.validate([spec], tmp_path))
+        try:
+            assert broker.path.is_file()
+            endpoint = json.loads(broker.path.read_text(encoding="utf-8"))
+            assert isinstance(endpoint["port"], int) and endpoint["token"]
+            client = mcp.open_client("host", acp_mcp.servers(session.load_settings(), tmp_path)["host"], 5)
+            assert mcp.result_text(client.call("echo", {})) == "win-tcp"
+            # Wrong token must be rejected silently by the broker.
+            bad_path = tmp_path / "bad.sock"
+            bad_path.write_text(json.dumps({"port": endpoint["port"], "token": "wrong"}), encoding="utf-8")
+            with pytest.raises(mcp.McpError):
+                mcp._sock_call(bad_path, {"name": "host", "method": "tools"}, 2)
+        finally:
+            broker.close()
 
 
 def test_windows_terminal_pipe_fallback(monkeypatch, tmp_path):

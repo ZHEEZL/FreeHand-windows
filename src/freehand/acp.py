@@ -395,8 +395,10 @@ class Stdio:
 
     def write(self) -> None:
         fd = sys.stdout.fileno()
-        if not _is_windows():
-            os.set_blocking(fd, False)
+        if _is_windows():
+            self._write_windows(fd)
+            return
+        os.set_blocking(fd, False)
         try:
             while not self.stopped.is_set():
                 try:
@@ -404,10 +406,6 @@ class Stdio:
                 except queue.Empty:
                     if self.done.is_set():
                         return
-                    continue
-                if _is_windows():
-                    while data and not self.stopped.is_set():
-                        data = data[os.write(fd, data):]
                     continue
                 deadline = time.monotonic() + self.STALL_S
                 while data and not self.stopped.is_set():
@@ -423,6 +421,44 @@ class Stdio:
             pass
         finally:
             self.stopped.set()                 # however the writer ends, no sender is left waiting for room
+
+    def _write_windows(self, fd: int) -> None:
+        pending: queue.Queue[tuple[bytes, threading.Event] | None] = queue.Queue(maxsize=1)
+
+        def pump() -> None:
+            try:
+                while True:
+                    item = pending.get()
+                    if item is None:
+                        return
+                    view, written = memoryview(item[0]), item[1]
+                    while view and not self.stopped.is_set():
+                        view = view[os.write(fd, view):]
+                    written.set()
+            except OSError:
+                self.stopped.set()
+
+        # Windows anonymous pipes do not support non-blocking writes or select(), so isolate blocking os.write().
+        threading.Thread(target=pump, name="freehand-acp-stdout-win", daemon=True).start()
+        try:
+            while not self.stopped.is_set():
+                try:
+                    raw = self.queue.get(timeout=.1)
+                except queue.Empty:
+                    if self.done.is_set():
+                        with contextlib.suppress(queue.Full):
+                            pending.put_nowait(None)
+                        return
+                    continue
+                written = threading.Event()
+                pending.put((raw, written))
+                if not written.wait(self.STALL_S):
+                    self.stopped.set()
+                    return
+        except OSError:
+            pass
+        finally:
+            self.stopped.set()
 
 
 def _is_windows() -> bool:
@@ -441,10 +477,38 @@ def run(overrides: dict[str, Any] | None = None) -> int:
     signal.signal(signal.SIGTERM, stop)
     try:
         fd = sys.stdin.fileno()
+        chunks: queue.Queue[bytes] | None = None
+        if _is_windows():
+            chunks = queue.Queue(maxsize=16)
+
+            def read_stdin() -> None:
+                assert chunks is not None
+                try:
+                    while not wire.stopped.is_set():
+                        data = os.read(fd, 65536)
+                        while not wire.stopped.is_set():
+                            try:
+                                chunks.put(data, timeout=.1)
+                                break
+                            except queue.Full:
+                                continue
+                        if not data:
+                            return
+                except OSError:
+                    with contextlib.suppress(queue.Full):
+                        chunks.put_nowait(b"")
+
+            threading.Thread(target=read_stdin, name="freehand-acp-stdin-win", daemon=True).start()
         while not wire.stopped.is_set():
-            if not _is_windows() and not select.select([fd], [], [], .1)[0]:
-                continue
-            chunk = os.read(fd, 65536)
+            if chunks is not None:
+                try:
+                    chunk = chunks.get(timeout=.1)
+                except queue.Empty:
+                    continue
+            else:
+                if not select.select([fd], [], [], .1)[0]:
+                    continue
+                chunk = os.read(fd, 65536)
             if not chunk:
                 break
             buffer += chunk

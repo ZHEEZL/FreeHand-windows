@@ -295,12 +295,25 @@ def _socket_path(name: str, spec: dict[str, Any]) -> Path:
 def _sock_call(sock_path: Path, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
     if isinstance(timeout, bool) or not (0 < timeout < float("inf")):
         raise McpError("timeout must be a positive finite number")
-    body = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+    use_unix = hasattr(socket, "AF_UNIX") and not sock_path.is_file()
+    tcp_port: int | None = None
+    wire_payload = payload
+    if not use_unix:
+        try:
+            endpoint = json.loads(sock_path.read_text(encoding="utf-8"))
+            tcp_port = int(endpoint["port"])
+            token = str(endpoint["token"])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise McpError(f"the persistent MCP proxy could not be reached ({exc})") from None
+        wire_payload = {**payload, "_token": token}
+    body = (json.dumps(wire_payload, ensure_ascii=False) + "\n").encode("utf-8")
     buf = bytearray()
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    family = socket.AF_UNIX if use_unix else socket.AF_INET
+    target: Any = str(sock_path) if use_unix else ("127.0.0.1", tcp_port)
+    with socket.socket(family, socket.SOCK_STREAM) as s:
         s.settimeout(timeout)
         try:
-            s.connect(str(sock_path))
+            s.connect(target)
             s.sendall(body)
             s.shutdown(socket.SHUT_WR)
             while chunk := s.recv(65536):

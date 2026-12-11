@@ -14,10 +14,12 @@ try:
     import msvcrt
 except ImportError:
     msvcrt = None  # type: ignore[assignment]
+import hmac
 import json
 import os
 import queue
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -265,12 +267,19 @@ class Broker:
         self.slots = {name: Slot(name, spec) for name, spec in specs.items()}
         self.root: Path | None = None
         self.sock: socket.socket | None = None
+        self._token: str | None = None
         try:
             old = binding(directory, reconnect=True) or {}
             self.root = Path(tempfile.mkdtemp(prefix="freehand-acp-"))
             self.path = self.root / "mcp.sock"
-            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            self.sock.bind(str(self.path))
+            if hasattr(socket, "AF_UNIX"):
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.bind(str(self.path))
+            else:
+                self._token = secrets.token_hex(32)
+                self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                self.sock.bind(("127.0.0.1", 0))
+                session._atomic_write_json(self.path, {"port": self.sock.getsockname()[1], "token": self._token})
             self.sock.listen(16)
             self.sock.settimeout(.1)
             removed = sorted(set(old.get("names", []) + old.get("removed", [])) - specs.keys())
@@ -286,9 +295,16 @@ class Broker:
             if self.sock:
                 self.sock.close()
             if self.root:
-                shutil.rmtree(self.root)
-            self.lease.close()
+                shutil.rmtree(self.root, ignore_errors=True)
+            self._release_lease()
             raise
+
+    def _release_lease(self) -> None:
+        if fcntl is None and msvcrt is not None:
+            with contextlib.suppress(OSError, ValueError):
+                self.lease.seek(0)
+                msvcrt.locking(self.lease.fileno(), msvcrt.LK_UNLCK, 1)
+        self.lease.close()
 
     def serve(self) -> None:
         while not self.closed.is_set():
@@ -310,6 +326,10 @@ class Broker:
                 try:
                     with conn.makefile("rb") as stream:
                         msg = json.loads(stream.readline(MAX_BYTES + 1))
+                    if self._token is not None:
+                        token = msg.pop("_token", "")
+                        if not isinstance(token, str) or not hmac.compare_digest(token, self._token):
+                            return
                     if self.closed.is_set():
                         return
                     result = self.slots[msg["name"]].request(
@@ -335,8 +355,8 @@ class Broker:
         for slot in self.slots.values():
             slot.stop()
         self.thread.join(1)
-        shutil.rmtree(self.root)
-        self.lease.close()
+        shutil.rmtree(self.root, ignore_errors=True)
+        self._release_lease()
 
 
 def worker() -> None:

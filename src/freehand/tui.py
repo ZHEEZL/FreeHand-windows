@@ -595,8 +595,11 @@ def editor_command(path: str, text: str) -> list[str]:
     command line takes a place to start at: going on from where the input left off."""
     import shlex
     import shutil
-    raw = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("nano" if shutil.which("nano") else "vi")
-    argv = shlex.split(raw) or ["vi"]
+    raw = os.environ.get("VISUAL") or os.environ.get("EDITOR") or (
+        "nano" if shutil.which("nano") else ("notepad" if os.name == "nt" and not shutil.which("vi") else "vi"))
+    argv = shlex.split(raw, posix=os.name != "nt") or ["vi"]
+    if os.name == "nt":
+        argv = [arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in "\"'" else arg for arg in argv]
     lines = text.split("\n")
     line, col = len(lines), len(lines[-1]) + 1
     found = shutil.which(argv[0])
