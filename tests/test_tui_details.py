@@ -148,6 +148,8 @@ def test_messages_a_stop_left_unsent_go_back_into_the_input_before_what_is_typed
     srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 30")]])
     try:
         session.save_setting("api_base", srv.url)
+        if sys.platform == "win32":
+            session.save_setting("shell", "bash")
         drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
         buffer = drv.app.prompt.buffer
         drv.send("run the long job\r")
@@ -173,6 +175,8 @@ def test_up_on_an_empty_input_takes_back_a_queued_message_before_the_model_reads
     srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 3")], [say("done")]])
     try:
         session.save_setting("api_base", srv.url)
+        if sys.platform == "win32":
+            session.save_setting("shell", "bash")
         drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
         buffer = drv.app.prompt.buffer
         drv.send("run the job\r")
