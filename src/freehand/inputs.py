@@ -30,16 +30,27 @@ IMAGE_RE = re.compile(r"""'([^']+?\.(?:png|jpe?g|gif|webp))'|"([^"]+?\.(?:png|jp
                       r"""((?:[^\s'"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))(?=$|[\s,.;:)!?])""", re.I)
 
 
+def _is_linux() -> bool:
+    return sys.platform == "linux"
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def existing(raw: str, cwd: Path) -> Path | None:
     """The file *raw* names, relative to *cwd* unless absolute; a typed or copied screenshot name with a plain space
     before AM/PM also finds the file macOS wrote with a narrow no-break space there, and the other way round."""
     path = Path(raw).expanduser()
     path = path if path.is_absolute() else cwd / path
-    if path.is_file():
+    if _is_file(path):
         return path
     for a, b in ((" ", "\u202f"), ("\u202f", " ")):
         other = Path(re.sub(a + r"(?=[AP]M\.\w+$)", b, str(path)))
-        if other != path and other.is_file():
+        if other != path and _is_file(other):
             return other
     return None
 
@@ -49,10 +60,8 @@ def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
     path = existing(raw, cwd)
     if path is not None:
         return path
-    if PureWindowsPath(raw).is_absolute():
+    if _is_linux() and PureWindowsPath(raw).is_absolute():
         # Terminal can paste Windows paths into WSL unchanged; wslpath knows the actual drive and UNC mounts.
-        if sys.platform != "linux":
-            return None
         try:
             out = subprocess.run(["wslpath", "-a", "-u", raw], capture_output=True, text=True, timeout=2)
         except (OSError, subprocess.SubprocessError):
@@ -90,7 +99,8 @@ class FileIndex:
         try:
             # NUL delimiters preserve names that Git otherwise quotes, including tabs, quotes and backslashes.
             out = subprocess.run([*GIT, "ls-files", "-z", "-co", "--exclude-standard"],
-                                 cwd=self.root, capture_output=True, text=True, timeout=5)
+                                 cwd=self.root, capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", timeout=5)
             if out.returncode == 0:
                 return [f for f in out.stdout.split("\0") if f and not GENERATED.search(f)][:MAX_FILES]
         except (OSError, subprocess.SubprocessError):
@@ -98,7 +108,7 @@ class FileIndex:
         found: list[str] = []
         for dirpath, dirnames, filenames in os.walk(self.root):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
-            rel = os.path.relpath(dirpath, self.root)
+            rel = os.path.relpath(dirpath, self.root).replace(os.sep, "/")
             found += [p for p in (f if rel == "." else f"{rel}/{f}" for f in filenames) if not GENERATED.search(p)]
             if len(found) >= MAX_FILES:
                 break

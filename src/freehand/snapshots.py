@@ -128,11 +128,25 @@ class Snapshots:
             self.git_dir.mkdir(parents=True, exist_ok=True)
             with open(self.git_dir / "freehand.lock", "a+") as f:
                 flocked = False
+                locked_msvcrt = False
                 try:
                     import fcntl
                     fcntl.flock(f, fcntl.LOCK_EX)
                     flocked = True
-                except (ImportError, OSError):   # pragma: no cover  (no flock: the thread lock still holds)
+                except ImportError:
+                    try:
+                        import msvcrt
+                        f.seek(0, os.SEEK_END)
+                        if f.tell() == 0:
+                            f.write("0")
+                            f.flush()
+                        f.seek(0)
+                        msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                        flocked = True
+                        locked_msvcrt = True
+                    except (ImportError, OSError):
+                        pass
+                except OSError:   # pragma: no cover  (no flock: the thread lock still holds)
                     pass
                 self._held = 1
                 self._flocked = flocked
@@ -143,6 +157,13 @@ class Snapshots:
                 finally:
                     self._held = 0
                     self._flocked = False
+                    if locked_msvcrt:
+                        try:
+                            import msvcrt
+                            f.seek(0)
+                            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                        except (ImportError, OSError):
+                            pass
 
     def _git(self, *args: str, check: bool = True) -> str:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}

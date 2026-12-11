@@ -466,6 +466,11 @@ def _is_windows() -> bool:
 
 
 def run(overrides: dict[str, Any] | None = None) -> int:
+    if _is_windows():
+        import msvcrt
+        for stream in (sys.stdin, sys.stdout):
+            with contextlib.suppress(OSError, ValueError):
+                msvcrt.setmode(stream.fileno(), os.O_BINARY)
     wire = Stdio()
     server = Server(wire.send, overrides)
     buffer = b""

@@ -868,10 +868,11 @@ class Agent:
             try:
                 resp.fp.raw._sock.shutdown(socket.SHUT_RDWR)   # unblocks a read that is waiting on the network
             except Exception:  # noqa: BLE001
-                try:
-                    resp.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                pass
+            try:
+                resp.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _check_cancel(self) -> None:
         if self._cancel.is_set():
@@ -975,7 +976,8 @@ class Agent:
             p.write_bytes(raw)
         # The prompt names the transcript by its real path, wherever this session lives, and an image in the words of
         # the API whose format transcript.json is in.
-        self.prompt = (raw.decode("utf-8").replace("{transcript_path}", str(self.h / "transcript.json"))
+        self.prompt = (raw.decode("utf-8").replace("\r\n", "\n")
+                       .replace("{transcript_path}", str(self.h / "transcript.json"))
                        .replace("{image_part}", self.provider.image_part))
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT

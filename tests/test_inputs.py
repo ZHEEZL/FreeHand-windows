@@ -1,6 +1,7 @@
 """@file completion, image paths in messages, and !command."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 
@@ -50,7 +51,8 @@ def test_images_named_in_a_message_are_found_however_they_are_written(tmp_path):
     (tmp_path / "pics").mkdir()
     (tmp_path / "pics" / "a.jpg").write_bytes(b"\xff\xd8\xff" + b"\x00" * 16)
     (tmp_path / "fake.png").write_text("<html>not an image</html>")
-    text = (f"compare {tmp_path}/Screen\\ Shot.png with 'pics/a.jpg', and \"{tmp_path}/Screen Shot.png\" again; "
+    base = tmp_path.as_posix()
+    text = (f"compare {base}/Screen\\ Shot.png with 'pics/a.jpg', and \"{base}/Screen Shot.png\" again; "
             "also fake.png and missing.png.")
     images, problems = inputs.find_images(text, tmp_path)
     assert [p.name for p, _ in images] == ["Screen Shot.png", "a.jpg"]
@@ -62,11 +64,12 @@ def test_a_macos_screenshot_name_with_its_narrow_no_break_space_is_found(tmp_pat
     # macOS writes "…11.27.37\u202fAM.png"; a terminal escapes a dragged file's plain spaces but not that one
     (tmp_path / "Screenshot 2026-11-03 at 11.27.37\u202fAM.png").write_bytes(PNG)
     (tmp_path / "Screenshot 2026-11-03 at 11.27.50\u202fAM.png").write_bytes(PNG)
-    text = (f"{tmp_path}/Screenshot\\ 2026-11-03\\ at\\ 11.27.37\u202fAM.png "
-            f"{tmp_path}/Screenshot\\ 2026-11-03\\ at\\ 11.27.50\\ AM.png \n对齐一下")    # the second typed by hand
+    base = tmp_path.as_posix()
+    text = (f"{base}/Screenshot\\ 2026-11-03\\ at\\ 11.27.37\u202fAM.png "
+            f"{base}/Screenshot\\ 2026-11-03\\ at\\ 11.27.50\\ AM.png \n对齐一下")    # the second typed by hand
     images, problems = inputs.find_images(text, tmp_path)
     assert [p.name[-9:] for p, _ in images] == ["37\u202fAM.png", "50\u202fAM.png"] and problems == []
-    assert inputs.image_path(f"{tmp_path}/Screenshot\\ 2026-11-03\\ at\\ 11.27.37\u202fAM.png", tmp_path) is not None
+    assert inputs.image_path(f"{base}/Screenshot\\ 2026-11-03\\ at\\ 11.27.37\u202fAM.png", tmp_path) is not None
 
 
 @pytest.fixture
@@ -86,7 +89,7 @@ def wsl_image(tmp_path, monkeypatch):
         calls.append(args[3])
         return subprocess.CompletedProcess(args, 0, str(path) + "\n", "")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "_is_linux", lambda: True)
     monkeypatch.setattr(inputs.subprocess, "run", convert)
     return path, calls
 
@@ -135,6 +138,7 @@ def test_windows_and_posix_spellings_attach_the_same_image_only_once(tmp_path, w
     assert [p for p, _ in images] == [path] and problems == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX filename with literal colon")
 @pytest.mark.parametrize("failure", ["absent", "timeout", "exit", "empty", "relative", "missing", "directory"])
 def test_unavailable_windows_images_do_not_crash_or_use_a_corrupted_path(tmp_path, monkeypatch, failure):
     raw = r"C:\Pictures\shot.png"
@@ -152,7 +156,7 @@ def test_unavailable_windows_images_do_not_crash_or_use_a_corrupted_path(tmp_pat
                   "missing": str(tmp_path / "missing.png"), "directory": str(tmp_path)}[failure]
         return subprocess.CompletedProcess(args, 1 if failure == "exit" else 0, output + "\n", "")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "_is_linux", lambda: True)
     monkeypatch.setattr(inputs.subprocess, "run", convert)
     assert inputs.find_images(f"look at {raw}?", tmp_path) == ([], [])
     assert inputs.image_path(raw, tmp_path) is None
@@ -165,7 +169,7 @@ def test_non_windows_rooted_paths_do_not_run_wslpath(tmp_path, monkeypatch, raw)
     def unexpected(*args, **kwargs):
         pytest.fail("ordinary paths must not run a converter")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "_is_linux", lambda: True)
     monkeypatch.setattr(inputs.subprocess, "run", unexpected)
     assert inputs.find_images(raw, tmp_path) == ([], [])
     assert inputs.image_path(raw, tmp_path) is None
@@ -175,12 +179,13 @@ def test_windows_paths_are_not_converted_outside_linux(tmp_path, monkeypatch):
     def unexpected(*args, **kwargs):
         pytest.fail("WSL conversion must only run on Linux")
 
-    monkeypatch.setattr(inputs.sys, "platform", "darwin")
+    monkeypatch.setattr(inputs, "_is_linux", lambda: False)
     monkeypatch.setattr(inputs.subprocess, "run", unexpected)
     assert inputs.find_images(r"C:\Pictures\shot.png", tmp_path) == ([], [])
     assert inputs.image_path(r"C:\Pictures\shot.png", tmp_path) is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX filenames containing literal backslashes")
 @pytest.mark.parametrize("raw", [r"literal\name.png", r"Screen\ Shot.png", r"C:\Pictures\shot.png"])
 @pytest.mark.parametrize("quote", ["", "'", '"'])
 def test_literal_image_paths_take_priority_over_shell_unescaping(tmp_path, monkeypatch, raw, quote):
@@ -191,7 +196,7 @@ def test_literal_image_paths_take_priority_over_shell_unescaping(tmp_path, monke
     def unexpected(*args, **kwargs):
         pytest.fail("an existing literal filename needs no converter")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "_is_linux", lambda: True)
     monkeypatch.setattr(inputs.subprocess, "run", unexpected)
     spelling = quote + raw + quote
     images, problems = inputs.find_images(f"look at {spelling}?", tmp_path)
@@ -205,6 +210,7 @@ def test_posix_image_paths_still_resolve_in_both_entry_points(tmp_path, monkeypa
     path = tmp_path / "Screen Shot.png"
     path.write_bytes(PNG)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     images, problems = inputs.find_images(f"look at {spelling}?", tmp_path)
     assert [p for p, _ in images] == [path] and problems == []
     assert inputs.image_path(spelling, tmp_path) == path

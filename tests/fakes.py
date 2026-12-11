@@ -137,12 +137,20 @@ def make_session(tmp_path: Path, url: str, **config) -> Path:
 
 
 def run_runner(h: Path, timeout=120) -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", str(h / "src" / "run.sh")], env={**os.environ, "FREEHAND_SESSION": str(h)},
+    env = {**os.environ, "FREEHAND_SESSION": str(h)}
+    if os.name == "nt":
+        from freehand.runtime.agent import _find_shell
+        shell, _ = _find_shell()
+        env["PYTHON"] = sys.executable
+        return subprocess.run([shell, (h / "src" / "run.sh").as_posix()], env=env,
+                              capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(["bash", str(h / "src" / "run.sh")], env=env,
                           capture_output=True, text=True, timeout=timeout)
 
 
 def expected_prompt(h: Path, image_part: str = "an input_image part") -> str:
-    return PROMPT.read_text().replace("{transcript_path}", str(h / "transcript.json")).replace("{image_part}", image_part)
+    return (PROMPT.read_text(encoding="utf-8").replace("\r\n", "\n")
+            .replace("{transcript_path}", str(h / "transcript.json")).replace("{image_part}", image_part))
 
 
 def transcript(h: Path):

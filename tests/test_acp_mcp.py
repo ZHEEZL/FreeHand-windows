@@ -89,8 +89,8 @@ def test_two_sessions_same_name_http_auth_and_session_ids_are_isolated(tmp_path,
                 assert seen[-1][1]["Mcp-Session-Id"] == label
                 assert seen[-1][1]["Mcp-Protocol-Version"] == "2025-03-26"
                 for path in directory.rglob("*"):
-                    if path.is_file():
-                        text = path.read_text()
+                    if path.is_file() and path.name != "acp.lock":
+                        text = path.read_text(encoding="utf-8")
                         assert secret1 not in text and secret2 not in text
             assert not session.settings_path().exists()
         finally:
@@ -246,7 +246,7 @@ def test_failed_broker_setup_releases_lease_and_private_socket(tmp_path, monkeyp
         return root
 
     def fail_marker(path, data):
-        if str(path).endswith(acp_mcp.MARKER):
+        if path.as_posix().endswith(acp_mcp.MARKER):
             raise OSError("disk write failed")
         original_write(path, data)
 

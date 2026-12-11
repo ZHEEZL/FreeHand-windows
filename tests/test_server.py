@@ -376,8 +376,12 @@ def test_the_web_command_prints_its_address_as_json_and_stops_on_an_interrupt(tm
                                          headers={"Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(request, timeout=20) as resp:
             assert json.loads(resp.read())["cwd"] == str(tmp_path.resolve())
-        proc.send_signal(signal.SIGINT)
-        assert proc.wait(20) == 0
+        if os.name == "nt":
+            proc.terminate()
+            proc.wait(20)
+        else:
+            proc.send_signal(signal.SIGINT)
+            assert proc.wait(20) == 0
     finally:
         if proc.poll() is None:
             proc.kill()

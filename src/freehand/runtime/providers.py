@@ -518,10 +518,11 @@ def _abort_socket(sock: Any) -> None:
     try:
         sock.shutdown(socket.SHUT_RDWR)
     except OSError:
-        try:
-            sock.close()
-        except OSError:
-            pass
+        pass
+    try:
+        sock.close()
+    except OSError:
+        pass
 
 
 class _SocketTracker:
